@@ -69,6 +69,14 @@ export function OrcamentosPage() {
   const orcamentos = todosOrcamentos.filter((o) => podeVerObra(sessao, o.obraId));
   const [filtro, setFiltro] = useState<'todos' | EtapaOrcamento>('todos');
 
+  function excluir(event: React.MouseEvent, codigo: string, id: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (window.confirm(`Excluir o orçamento ${codigo}? Essa ação não pode ser desfeita.`)) {
+      orcamentosStore.remover(id);
+    }
+  }
+
   if (orcamentos.length === 0) {
     return (
       <AppShell active="orcamentos" title="Orçamentos">
@@ -128,7 +136,17 @@ export function OrcamentosPage() {
                     {total !== null && <> · {formatMoeda(total)}</>} · {RESPONSAVEL[etapa]}
                   </div>
                 </div>
-                <span className={pill(status.tone)}>{status.texto}</span>
+                <div className="flex items-center gap-2">
+                  <span className={pill(status.tone)}>{status.texto}</span>
+                  {sessao?.perfil === 'Master' && (
+                    <button
+                      onClick={(event) => excluir(event, orcamento.codigo, orcamento.id)}
+                      className="rounded-full border border-erro/20 bg-erro-fundo px-3 py-1 text-xs font-medium text-erro"
+                    >
+                      Excluir
+                    </button>
+                  )}
+                </div>
               </Link>
             );
           })}

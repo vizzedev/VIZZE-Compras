@@ -22,7 +22,7 @@ import { Router } from 'express';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../db/client';
 import { orcamentos, versoesOrcamento, recebimentos, historicoOrcamento, contadores } from '../db/schema';
-import { exigirSessao } from '../auth';
+import { exigirSessao, type Sessao } from '../auth';
 import { gerarId } from './id';
 
 export const rotaOrcamentos = Router();
@@ -205,5 +205,16 @@ rotaOrcamentos.patch('/:id', async (req, res) => {
     }
   }
 
+  res.json({ ok: true });
+});
+
+/** Excluir orçamento é exclusivo do Master — apaga em cascata versões, recebimentos, histórico e cotações importadas (FK `onDelete: 'cascade'` no schema). */
+rotaOrcamentos.delete('/:id', async (req, res) => {
+  const sessao = (req as typeof req & { sessao: Sessao }).sessao;
+  if (sessao.perfil !== 'Master') {
+    res.status(403).json({ erro: 'Só o Master pode excluir um orçamento.' });
+    return;
+  }
+  await db.delete(orcamentos).where(eq(orcamentos.id, req.params.id));
   res.json({ ok: true });
 });
