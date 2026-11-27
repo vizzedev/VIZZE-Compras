@@ -161,6 +161,65 @@ export interface Recebimento {
   readonly observacao?: string;
 }
 
+/**
+ * Prazo do pedido, escolhido na requisição — contado a partir da criação
+ * do orçamento (`criadoEm`). `indefinido` nunca atrasa (ver `prazoDias`).
+ */
+export type NivelUrgencia = 'urgente' | 'normal' | 'indefinido';
+
+export const NIVEIS_URGENCIA: readonly { readonly valor: NivelUrgencia; readonly label: string; readonly prazoDias: number | null }[] = [
+  { valor: 'urgente', label: 'Urgente · 2 dias', prazoDias: 2 },
+  { valor: 'normal', label: 'Normal · 7 dias', prazoDias: 7 },
+  { valor: 'indefinido', label: 'Indefinido · sem prazo', prazoDias: null },
+];
+
+export function prazoDias(nivel: NivelUrgencia): number | null {
+  return NIVEIS_URGENCIA.find((n) => n.valor === nivel)?.prazoDias ?? null;
+}
+
+/**
+ * As 33 etapas de obra, na ordem de execução de uma obra — lista fechada
+ * (cadastrada aqui, não editável pelo usuário) que o engenheiro escolhe
+ * ao aprovar um orçamento, pra saber a que ponto da obra aquela compra se
+ * destina. Sem relação com `EtapaOrcamento` (que é o progresso do
+ * ORÇAMENTO em si, não da obra).
+ */
+export const ETAPAS_OBRA: readonly string[] = [
+  'Limpeza e terraplanagem',
+  'Instalações provisórias',
+  'Muro de arrimo',
+  'Muro de divisa',
+  'Fundações',
+  'Alvenaria',
+  'Estrutura',
+  'Instalações elétricas',
+  'Instalações hidrossanitárias',
+  'Contrapiso e calçadas',
+  'Ar-condicionado',
+  'Churrasqueira',
+  'Reboco e regularização',
+  'Gás',
+  'Cobertura',
+  'Rufos e pingadeiras',
+  'Impermeabilização',
+  'Piscina',
+  'Irrigação',
+  'Boiler e pressurização',
+  'Revestimentos decorativos',
+  'Serralheria',
+  'Pisos e revestimentos',
+  'Forros',
+  'Pinturas',
+  'Esquadrias de alumínio',
+  'Esquadria de madeira',
+  'Vidros e espelhos',
+  'Mármores e granitos',
+  'Piso vinílico e rodapés',
+  'Louças e metais',
+  'Paisagismo e grama',
+  'Limpeza pós obra',
+];
+
 export interface Orcamento {
   readonly id: string;
   readonly codigo: string;
@@ -179,6 +238,10 @@ export interface Orcamento {
   readonly requisicaoEnviadaEm?: string;
   /** Quando o comparativo gerou a primeira versão deste orçamento. */
   readonly mapaMontadoEm?: string;
+  /** Prazo do pedido, escolhido na requisição — ver `NIVEIS_URGENCIA`. */
+  readonly nivelUrgencia: NivelUrgencia;
+  /** Etapa de obra a que esta compra se destina — obrigatória só na aprovação (ver `ETAPAS_OBRA`). */
+  readonly etapaObra?: string;
   readonly versoes: readonly VersaoOrcamento[];
   readonly recebimentos: readonly Recebimento[];
   readonly historico: readonly EventoHistorico[];
@@ -277,7 +340,7 @@ export async function criarOrcamento(compradorResponsavel: string, obra?: Obra):
     id, codigo, etapa: 'requisicao',
     obraId: obra?.id ?? '', obraNome: obra?.nome ?? '', cliente: obra?.cliente ?? '',
     compradorResponsavel, criadoEm: agora(),
-    itensRequisicao: [], requisicaoValidada: false,
+    itensRequisicao: [], requisicaoValidada: false, nivelUrgencia: 'normal',
     versoes: [], recebimentos: [], historico: [],
   };
   orcamentosStore.inserirLocal(orcamento);

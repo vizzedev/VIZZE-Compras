@@ -37,6 +37,20 @@ export function obrasPermitidas<T extends { id: string }>(sessao: Sessao | null,
   return obras.filter((obra) => sessao.obrasIds.includes(obra.id));
 }
 
+/**
+ * O Encarregado só acompanha a ponta: faz a requisição e, no fim, dá
+ * baixa no recebimento — cotação, comparativo e aprovação não são da
+ * conta dele. `etapa` é o `EtapaOrcamento` (de `mockData.ts`); recebe
+ * `string` aqui pra não criar dependência circular entre os dois
+ * arquivos (`auth.ts` não importa `mockData.ts`).
+ */
+const ETAPAS_VISIVEIS_ENCARREGADO: ReadonlySet<string> = new Set(['requisicao', 'aprovado', 'recebimento_parcial', 'recebido']);
+
+export function podeVerEtapa(sessao: Sessao | null, etapa: string): boolean {
+  if (sessao?.perfil !== 'Encarregado') return true;
+  return ETAPAS_VISIVEIS_ENCARREGADO.has(etapa);
+}
+
 const CHAVE_SESSAO_CACHE = 'vizze-sessao-cache';
 
 function lerCache(): Sessao | null {

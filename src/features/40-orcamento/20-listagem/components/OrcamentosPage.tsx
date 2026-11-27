@@ -13,9 +13,11 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '@/components/ui/AppShell';
 import { card, btnSoft, pill, formatMoeda } from '@/components/ui/styles';
-import { etapaAtual, orcamentosStore, versaoAtual, type EtapaOrcamento } from '@/lib/mockData';
+import { NIVEIS_URGENCIA, etapaAtual, orcamentosStore, versaoAtual, type EtapaOrcamento } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
-import { podeVerObra, useSessao } from '@/lib/auth';
+import { podeVerEtapa, podeVerObra, useSessao } from '@/lib/auth';
+
+const TOM_URGENCIA: Record<string, 'neutral' | 'alerta' | 'erro'> = { urgente: 'erro', normal: 'neutral', indefinido: 'neutral' };
 
 const TONS: Record<EtapaOrcamento, { tone: 'neutral' | 'primaria' | 'alerta' | 'erro'; texto: string }> = {
   requisicao: { tone: 'neutral', texto: 'requisição' },
@@ -66,7 +68,7 @@ const FILTROS: { valor: 'todos' | EtapaOrcamento; label: string }[] = [
 export function OrcamentosPage() {
   const sessao = useSessao();
   const todosOrcamentos = useLista(orcamentosStore);
-  const orcamentos = todosOrcamentos.filter((o) => podeVerObra(sessao, o.obraId));
+  const orcamentos = todosOrcamentos.filter((o) => podeVerObra(sessao, o.obraId) && podeVerEtapa(sessao, etapaAtual(o)));
   const [filtro, setFiltro] = useState<'todos' | EtapaOrcamento>('todos');
 
   function excluir(event: React.MouseEvent, codigo: string, id: string) {
@@ -137,6 +139,11 @@ export function OrcamentosPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
+                  {orcamento.nivelUrgencia !== 'normal' && (
+                    <span className={pill(TOM_URGENCIA[orcamento.nivelUrgencia])}>
+                      {NIVEIS_URGENCIA.find((n) => n.valor === orcamento.nivelUrgencia)?.label}
+                    </span>
+                  )}
                   <span className={pill(status.tone)}>{status.texto}</span>
                   {sessao?.perfil === 'Master' && (
                     <button

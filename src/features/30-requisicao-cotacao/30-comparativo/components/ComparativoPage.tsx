@@ -18,11 +18,13 @@ import { CarregandoPagina } from '@/components/ui/CarregandoPagina';
 import { card, input, btnPrimary, btnSoft, formatMoeda } from '@/components/ui/styles';
 import { agora, avancarEtapa, cotacoesImportadasStore, orcamentosStore } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
+import { podeVerEtapa, useSessao } from '@/lib/auth';
 import { montarComparativo, totalComEscolhas, totalPorFornecedor } from '../logic';
 
 export function ComparativoPage() {
   const { orcamentoId } = useParams();
   const navigate = useNavigate();
+  const sessao = useSessao();
   useLista(orcamentosStore);
   const orcamento = orcamentoId ? orcamentosStore.obter(orcamentoId) : undefined;
   const todasCotacoes = useLista(cotacoesImportadasStore);
@@ -33,7 +35,7 @@ export function ComparativoPage() {
   const [escolhas, setEscolhas] = useState<ReadonlyMap<string, string>>(new Map());
 
   if (!orcamento && orcamentosStore.carregando()) return <CarregandoPagina />;
-  if (!orcamento) {
+  if (!orcamento || !podeVerEtapa(sessao, orcamento.etapa)) {
     return <Navigate to="/obras" replace />;
   }
 

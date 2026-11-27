@@ -37,11 +37,11 @@ import { ModalJustificativa } from '@/components/ui/ModalJustificativa';
 import { card, input, label, btnPrimary, btnSecondary } from '@/components/ui/styles';
 import { MontarComIA } from './MontarComIA';
 import { TabelaItensRequisicao } from './TabelaItensRequisicao';
-import { agora, avancarEtapa, obrasStore, orcamentosStore, obterCodigoCotacao, registrarEventoHistorico } from '@/lib/mockData';
+import { NIVEIS_URGENCIA, agora, avancarEtapa, obrasStore, orcamentosStore, obterCodigoCotacao, registrarEventoHistorico, type NivelUrgencia } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
 import { lerRequisicao } from '@/lib/leituraDocumento';
 import { gerarId } from '@/lib/id';
-import { obrasPermitidas, podeVerObra, useSessao } from '@/lib/auth';
+import { obrasPermitidas, podeVerEtapa, podeVerObra, useSessao } from '@/lib/auth';
 
 interface ItemRequisicaoForm {
   readonly id: string;
@@ -79,6 +79,7 @@ export function RequisicaoPage() {
   const [arquivo, setArquivo] = useState<string | null>(null);
   const [lendo, setLendo] = useState(false);
   const [obraId, setObraId] = useState(orcamento?.obraId ?? '');
+  const [nivelUrgencia, setNivelUrgencia] = useState<NivelUrgencia>(orcamento?.nivelUrgencia ?? 'normal');
   const [erroObra, setErroObra] = useState(false);
   const [erroItens, setErroItens] = useState(false);
   const [erroLeitura, setErroLeitura] = useState<string | null>(null);
@@ -102,10 +103,11 @@ export function RequisicaoPage() {
     }
     setObraId(orcamento.obraId);
     setValidado(orcamento.requisicaoValidada);
+    setNivelUrgencia(orcamento.nivelUrgencia);
   }, [orcamento]);
 
   if (!orcamento && orcamentosStore.carregando()) return <CarregandoPagina />;
-  if (!orcamento || (orcamento.obraId && !podeVerObra(sessao, orcamento.obraId))) {
+  if (!orcamento || (orcamento.obraId && !podeVerObra(sessao, orcamento.obraId)) || !podeVerEtapa(sessao, orcamento.etapa)) {
     return <Navigate to="/obras" replace />;
   }
 
@@ -212,6 +214,7 @@ export function RequisicaoPage() {
       obraNome: obra?.nome ?? '',
       cliente: obra?.cliente ?? '',
       itensRequisicao: itensPreenchidos.map(({ descricao, quantidade, unidade }) => ({ descricao, quantidade, unidade })),
+      nivelUrgencia,
     });
     navigate('/obras');
   }
@@ -235,6 +238,7 @@ export function RequisicaoPage() {
       cliente: obra?.cliente ?? '',
       itensRequisicao: itensPreenchidos.map(({ descricao, quantidade, unidade }) => ({ descricao, quantidade, unidade })),
       requisicaoValidada: true,
+      nivelUrgencia,
     });
   }
 
@@ -270,6 +274,19 @@ export function RequisicaoPage() {
           ))}
         </select>
         {erroObra && <p className="m-0 mt-1.5 text-xs text-erro">Escolha a obra antes de continuar.</p>}
+
+        <label className={`${label} mt-3`} htmlFor="urgencia">Nível de urgência</label>
+        <select
+          id="urgencia"
+          className={input}
+          value={nivelUrgencia}
+          disabled={validado}
+          onChange={(e) => setNivelUrgencia(e.target.value as NivelUrgencia)}
+        >
+          {NIVEIS_URGENCIA.map((nivel) => (
+            <option key={nivel.valor} value={nivel.valor}>{nivel.label}</option>
+          ))}
+        </select>
       </div>
 
       {!validado && (

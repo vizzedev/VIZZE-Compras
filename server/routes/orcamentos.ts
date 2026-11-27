@@ -94,6 +94,8 @@ async function montarTodos() {
     codigoCotacao: o.codigoCotacao ?? undefined,
     requisicaoEnviadaEm: iso(o.requisicaoEnviadaEm),
     mapaMontadoEm: iso(o.mapaMontadoEm),
+    nivelUrgencia: o.nivelUrgencia,
+    etapaObra: o.etapaObra ?? undefined,
     versoes: linhasVer.filter((v) => v.orcamentoId === o.id).sort((a, b) => a.versao - b.versao).map(paraVersaoCliente),
     recebimentos: linhasReceb.filter((r) => r.orcamentoId === o.id).map(paraRecebimentoCliente),
     historico: linhasHist.filter((h) => h.orcamentoId === o.id).map(paraHistoricoCliente),

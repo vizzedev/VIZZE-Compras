@@ -27,9 +27,9 @@ import { EtapasPipeline } from '@/components/ui/EtapasPipeline';
 import { CarregandoPagina } from '@/components/ui/CarregandoPagina';
 import { HistoricoOrcamento } from './HistoricoOrcamento';
 import { card, input, btnPrimary, btnSecondary, btnDanger, btnSoft, pill, formatMoeda } from '@/components/ui/styles';
-import { agora, notificacoesStore, orcamentosStore, statusRecebimento, versaoAtual, type ItemOrcamento } from '@/lib/mockData';
+import { ETAPAS_OBRA, NIVEIS_URGENCIA, agora, etapaAtual, notificacoesStore, orcamentosStore, statusRecebimento, versaoAtual, type ItemOrcamento } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
-import { podeVerObra, useSessao } from '@/lib/auth';
+import { podeVerEtapa, podeVerObra, useSessao } from '@/lib/auth';
 
 const STATUS_PILL = {
   rascunho: { tone: 'neutral' as const, texto: 'rascunho' },
@@ -53,6 +53,8 @@ export function OrcamentoPage() {
   const [justificativa, setJustificativa] = useState('');
   const [itensMarcados, setItensMarcados] = useState<ReadonlySet<string>>(new Set());
   const [erro, setErro] = useState<string | null>(null);
+  const [etapaObraSelecionada, setEtapaObraSelecionada] = useState(orcamento?.etapaObra ?? '');
+  const [erroEtapaObra, setErroEtapaObra] = useState(false);
 
   const [editando, setEditando] = useState(false);
   const [itensEdicao, setItensEdicao] = useState<readonly ItemOrcamento[]>([]);
@@ -60,7 +62,7 @@ export function OrcamentoPage() {
   const [notaEdicao, setNotaEdicao] = useState('');
 
   if (!orcamento && orcamentosStore.carregando()) return <CarregandoPagina />;
-  if (!orcamento || !podeVerObra(sessao, orcamento.obraId)) {
+  if (!orcamento || !podeVerObra(sessao, orcamento.obraId) || !podeVerEtapa(sessao, etapaAtual(orcamento))) {
     return <Navigate to="/orcamentos" replace />;
   }
 
@@ -110,7 +112,20 @@ export function OrcamentoPage() {
   }
 
   function aprovar() {
+    if (!etapaObraSelecionada) {
+      setErroEtapaObra(true);
+      return;
+    }
     substituirVersaoAtual({ status: 'aprovado', aprovadoPor: nomeSessao(), decididaEm: agora() });
+    orcamentosStore.atualizar(orcamento!.id, { etapaObra: etapaObraSelecionada });
+    notificacoesStore.adicionar({
+      perfilDestino: 'Comprador',
+      usuarioDestino: orcamento!.compradorResponsavel,
+      mensagem: `Orçamento ${orcamento!.codigo} (${orcamento!.obraNome}) foi aprovado — etapa: ${etapaObraSelecionada}.`,
+      orcamentoId: orcamento!.id,
+      criadaEm: agora(),
+      lida: false,
+    });
     navigate(`/orcamento/${orcamento!.id}/pdf`);
   }
 
@@ -182,6 +197,14 @@ export function OrcamentoPage() {
       justificativa: undefined,
     };
     orcamentosStore.atualizar(orcamento!.id, { versoes: [...orcamento!.versoes, novaVersao] });
+    notificacoesStore.adicionar({
+      perfilDestino: 'Comprador',
+      usuarioDestino: orcamento!.compradorResponsavel,
+      mensagem: `Orçamento ${orcamento!.codigo} (${orcamento!.obraNome}) foi editado pelo engenheiro após aprovado.`,
+      orcamentoId: orcamento!.id,
+      criadaEm: agora(),
+      lida: false,
+    });
     setEditando(false);
   }
 
@@ -198,6 +221,8 @@ export function OrcamentoPage() {
       <EtapasPipeline orcamentoId={orcamento.id} etapaAlcancada={orcamento.etapa} atual={atual.status} />
       <p className="-mt-3 text-xs text-texto-suave">
         Obra {orcamento.obraNome} · Cliente {orcamento.cliente} · Comprador {orcamento.compradorResponsavel}
+        {' · '}{NIVEIS_URGENCIA.find((n) => n.valor === orcamento.nivelUrgencia)?.label}
+        {orcamento.etapaObra && <> · Etapa de obra: {orcamento.etapaObra}</>}
       </p>
       <span className={pill(status.tone)}>{status.texto}{editando ? ' · editando' : ''}</span>
 
@@ -332,7 +357,23 @@ export function OrcamentoPage() {
             <div className={card}>
               <div className="mb-2 text-sm font-bold text-texto">Ações do engenheiro</div>
               <p className="mb-3 text-xs text-texto-suave">Visível só para o perfil Engenheiro ou Master</p>
-              <button className={`${btnPrimary} w-full`} onClick={aprovar}>
+              <label className="mb-1 block text-xs text-texto-suave" htmlFor="etapaObra">Etapa de obra desta compra</label>
+              <select
+                id="etapaObra"
+                className={`${input} mb-1 w-full`}
+                value={etapaObraSelecionada}
+                onChange={(e) => {
+                  setEtapaObraSelecionada(e.target.value);
+                  setErroEtapaObra(false);
+                }}
+              >
+                <option value="">Selecione a etapa</option>
+                {ETAPAS_OBRA.map((nome) => (
+                  <option key={nome} value={nome}>{nome}</option>
+                ))}
+              </select>
+              {erroEtapaObra && <p className="m-0 mb-2 text-xs text-erro">Escolha a etapa de obra antes de aprovar.</p>}
+              <button className={`${btnPrimary} mt-2 w-full`} onClick={aprovar}>
                 Aprovar orçamento
               </button>
             </div>

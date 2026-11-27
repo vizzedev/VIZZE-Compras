@@ -61,6 +61,11 @@ export const orcamentos = pgTable('orcamentos', {
   codigoCotacao: text('codigo_cotacao'),
   requisicaoEnviadaEm: timestamp('requisicao_enviada_em', { withTimezone: true }),
   mapaMontadoEm: timestamp('mapa_montado_em', { withTimezone: true }),
+  // 'urgente' | 'normal' | 'indefinido' — ver NIVEIS_URGENCIA em src/lib/mockData.ts
+  nivelUrgencia: text('nivel_urgencia').notNull().default('normal'),
+  // Uma das 33 etapas de obra (ver ETAPAS_OBRA em src/lib/mockData.ts) — obrigatória
+  // só no momento da aprovação pelo engenheiro, por isso aceita nulo até lá.
+  etapaObra: text('etapa_obra'),
 });
 
 export const versoesOrcamento = pgTable('versoes_orcamento', {
