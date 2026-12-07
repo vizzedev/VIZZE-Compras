@@ -45,7 +45,8 @@ export function totalPorFornecedor(cotacoes: readonly CotacaoImportada[]): Reado
   const totais = new Map<string, number>();
   for (const cotacao of cotacoes) {
     const subtotalItens = cotacao.itens.reduce((soma, item) => soma + item.subtotal, 0);
-    totais.set(cotacao.fornecedorNome, subtotalItens + cotacao.frete);
+    // `Number()`: frete vinha como texto do banco (coluna numeric) e era concatenado em vez de somado.
+    totais.set(cotacao.fornecedorNome, subtotalItens + (Number(cotacao.frete) || 0));
   }
   return totais;
 }

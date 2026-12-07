@@ -16,7 +16,8 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { AppShell } from '@/components/ui/AppShell';
 import { CarregandoPagina } from '@/components/ui/CarregandoPagina';
 import { card, btnPrimary, pill, formatMoeda } from '@/components/ui/styles';
-import { agora, orcamentosStore, registrarRecebimento, statusRecebimento, versaoAtual } from '@/lib/mockData';
+import { EtapaObraSelo } from '@/components/ui/EtapaObraSelo';
+import { agora, notificar, orcamentosStore, registrarRecebimento, resumoParaNotificacao, statusRecebimento, versaoAtual } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
 import { podeVerObra, useSessao } from '@/lib/auth';
 
@@ -83,8 +84,14 @@ export function RecebimentoPage() {
       return;
     }
     const totalRecebidoAposEsta = new Set([...itensJaRecebidos, ...itensDestaEntrega]).size;
+    const completo = totalRecebidoAposEsta >= itens.length;
+    notificar(
+      'Comprador',
+      orcamento!,
+      `${completo ? 'Recebimento concluído' : 'Entrega parcial recebida'} no orçamento ${orcamento!.codigo} (${resumoParaNotificacao(orcamento!)}) — ${itensDestaEntrega.length} ${itensDestaEntrega.length === 1 ? 'item' : 'itens'}, por ${sessao?.nome ?? 'o encarregado'}.`,
+    );
     registrarRecebimento(orcamento!, {
-      tipo: totalRecebidoAposEsta >= itens.length ? 'completo' : 'parcial',
+      tipo: completo ? 'completo' : 'parcial',
       itensRecebidos: itensDestaEntrega,
       fotoNotaFiscal: arquivo,
       recebidoPor: `${sessao?.nome ?? 'Encarregado'} (${sessao?.perfil ?? 'Encarregado'})`,
@@ -97,6 +104,7 @@ export function RecebimentoPage() {
   return (
     <AppShell active="orcamentos" backTo={`/orcamento/${orcamento.id}`} backLabel="Orçamento" title={`Recebimento — Orçamento ${orcamento.codigo}`}>
       <p className="-mt-3 text-xs text-texto-suave">Obra {orcamento.obraNome} · Cliente {orcamento.cliente}</p>
+      <EtapaObraSelo orcamento={orcamento} />
       <span className={pill(STATUS_TONE[status])}>{STATUS_TEXTO[status]}</span>
 
       <div className="flex flex-wrap gap-5">

@@ -27,6 +27,13 @@
  * (ex.: item saiu de linha). Remover um item que nunca foi salvo (só
  * existe neste rascunho ainda não validado) é edição normal de
  * formulário, sem justificativa — nada foi comprometido ainda.
+ *
+ * Etapa de obra (categoria) é escolhida aqui e é obrigatória pra
+ * validar — acompanha o pedido em todas as telas seguintes. Ao validar
+ * pela primeira vez (quem não é Comprador), o perfil Compras é
+ * notificado de que há pedido novo pra cotar. Comprador, Engenheiro e
+ * Master podem excluir o pedido enquanto ele não virou orçamento
+ * (`podeExcluirOrcamento`).
  */
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
@@ -34,10 +41,13 @@ import { AppShell } from '@/components/ui/AppShell';
 import { EtapasPipeline } from '@/components/ui/EtapasPipeline';
 import { CarregandoPagina } from '@/components/ui/CarregandoPagina';
 import { ModalJustificativa } from '@/components/ui/ModalJustificativa';
-import { card, input, label, btnPrimary, btnSecondary } from '@/components/ui/styles';
+import { card, input, label, btnPrimary, btnSecondary, btnDanger } from '@/components/ui/styles';
 import { MontarComIA } from './MontarComIA';
 import { TabelaItensRequisicao } from './TabelaItensRequisicao';
-import { NIVEIS_URGENCIA, agora, avancarEtapa, obrasStore, orcamentosStore, obterCodigoCotacao, registrarEventoHistorico, type NivelUrgencia } from '@/lib/mockData';
+import {
+  ETAPAS_OBRA, NIVEIS_URGENCIA, agora, avancarEtapa, notificar, obrasStore, orcamentosStore, obterCodigoCotacao,
+  podeExcluirOrcamento, registrarEventoHistorico, resumoParaNotificacao, type NivelUrgencia,
+} from '@/lib/mockData';
 import { useLista } from '@/lib/store';
 import { lerRequisicao } from '@/lib/leituraDocumento';
 import { gerarId } from '@/lib/id';
@@ -80,6 +90,9 @@ export function RequisicaoPage() {
   const [lendo, setLendo] = useState(false);
   const [obraId, setObraId] = useState(orcamento?.obraId ?? '');
   const [nivelUrgencia, setNivelUrgencia] = useState<NivelUrgencia>(orcamento?.nivelUrgencia ?? 'normal');
+  const [etapaObra, setEtapaObra] = useState(orcamento?.etapaObra ?? '');
+  const [erroEtapaObra, setErroEtapaObra] = useState(false);
+  const [erroExclusao, setErroExclusao] = useState<string | null>(null);
   const [erroObra, setErroObra] = useState(false);
   const [erroItens, setErroItens] = useState(false);
   const [erroLeitura, setErroLeitura] = useState<string | null>(null);
@@ -104,6 +117,7 @@ export function RequisicaoPage() {
     setObraId(orcamento.obraId);
     setValidado(orcamento.requisicaoValidada);
     setNivelUrgencia(orcamento.nivelUrgencia);
+    setEtapaObra(orcamento.etapaObra ?? '');
   }, [orcamento]);
 
   if (!orcamento && orcamentosStore.carregando()) return <CarregandoPagina />;
@@ -215,6 +229,7 @@ export function RequisicaoPage() {
       cliente: obra?.cliente ?? '',
       itensRequisicao: itensPreenchidos.map(({ descricao, quantidade, unidade }) => ({ descricao, quantidade, unidade })),
       nivelUrgencia,
+      etapaObra: etapaObra || undefined,
     });
     navigate('/obras');
   }
@@ -224,22 +239,49 @@ export function RequisicaoPage() {
       setErroObra(true);
       return;
     }
+    if (!etapaObra) {
+      setErroEtapaObra(true);
+      return;
+    }
     const itensPreenchidos = itens.filter((item) => item.descricao.trim().length > 0);
     if (itensPreenchidos.length === 0) {
       setErroItens(true);
       return;
     }
+    const primeiraValidacao = !orcamento!.requisicaoValidada;
     setErroItens(false);
     setItens(itensPreenchidos);
     setValidado(true);
-    orcamentosStore.atualizar(orcamento!.id, {
+    const dados = {
       obraId,
       obraNome: obra?.nome ?? '',
       cliente: obra?.cliente ?? '',
       itensRequisicao: itensPreenchidos.map(({ descricao, quantidade, unidade }) => ({ descricao, quantidade, unidade })),
       requisicaoValidada: true,
       nivelUrgencia,
-    });
+      etapaObra,
+    };
+    orcamentosStore.atualizar(orcamento!.id, dados);
+    // Avisa o perfil Compras que chegou pedido novo pra cotar — antes, o
+    // comprador só descobria uma requisição abrindo a listagem.
+    if (primeiraValidacao && sessao?.perfil !== 'Comprador') {
+      const urgencia = nivelUrgencia === 'urgente' ? ' · URGENTE' : '';
+      notificar(
+        'Comprador',
+        { ...orcamento!, ...dados },
+        `Nova requisição ${orcamento!.codigo} (${resumoParaNotificacao({ ...orcamento!, ...dados })}) — ${itensPreenchidos.length} ${itensPreenchidos.length === 1 ? 'item' : 'itens'}${urgencia}, por ${sessao?.nome ?? 'alguém'}. Aguardando cotação.`,
+      );
+    }
+  }
+
+  async function excluirRequisicao() {
+    if (!window.confirm(`Excluir o pedido ${orcamento!.codigo}? Essa ação não pode ser desfeita.`)) return;
+    const erro = await orcamentosStore.removerConfirmado(orcamento!.id);
+    if (erro) {
+      setErroExclusao(erro);
+      return;
+    }
+    navigate('/orcamentos');
   }
 
   async function enviarParaFornecedores() {
@@ -254,7 +296,7 @@ export function RequisicaoPage() {
 
   return (
     <AppShell active="obras" backTo="/obras" backLabel="Obras" title={`Requisição — Orçamento ${orcamento.codigo}`}>
-      <EtapasPipeline orcamentoId={orcamento.id} etapaAlcancada={orcamento.etapa} atual="requisicao" />
+      <EtapasPipeline orcamento={orcamento} atual="requisicao" mostrarEtapaObra={false} />
 
       <div className={`${card} max-w-[360px]`}>
         <label className={label} htmlFor="obra">Obra</label>
@@ -287,6 +329,24 @@ export function RequisicaoPage() {
             <option key={nivel.valor} value={nivel.valor}>{nivel.label}</option>
           ))}
         </select>
+
+        <label className={`${label} mt-3`} htmlFor="etapaObra">Etapa de obra (categoria)</label>
+        <select
+          id="etapaObra"
+          className={`${input} font-bold`}
+          value={etapaObra}
+          disabled={validado}
+          onChange={(e) => {
+            setEtapaObra(e.target.value);
+            setErroEtapaObra(false);
+          }}
+        >
+          <option value="">Selecione a etapa</option>
+          {ETAPAS_OBRA.map((nome) => (
+            <option key={nome} value={nome}>{nome}</option>
+          ))}
+        </select>
+        {erroEtapaObra && <p className="m-0 mt-1.5 text-xs text-erro">Escolha a etapa de obra antes de validar.</p>}
       </div>
 
       {!validado && (
@@ -329,6 +389,13 @@ export function RequisicaoPage() {
               {orcamento.requisicaoEnviadaEm ? 'Reenviar para fornecedores' : 'Enviar para fornecedores'}
             </button>
           </div>
+        </div>
+      )}
+
+      {podeExcluirOrcamento(sessao?.perfil, orcamento) && (
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {erroExclusao && <p className="m-0 text-xs text-erro">{erroExclusao}</p>}
+          <button className={btnDanger} onClick={excluirRequisicao}>Excluir pedido</button>
         </div>
       )}
 

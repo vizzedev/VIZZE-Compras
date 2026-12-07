@@ -9,14 +9,25 @@
  * já preenchida desde a requisição. "Montar orçamento" só roda uma
  * vez — depois disso, os ajustes finais (fornecedor, frete) são feitos
  * na própria tela do orçamento, que já tem esse editor.
+ *
+ * Forma de pagamento por fornecedor (pedido do usuário): opção fixa +
+ * texto livre (`CampoFormaPagamento`), gravada na própria cotação ao
+ * digitar e copiada para a versão ao montar o orçamento — é o que vai
+ * pro PDF do cliente. Sem nada preenchido, sugere a forma do cadastro
+ * do fornecedor. Se o orçamento já foi montado e ainda está em
+ * rascunho, mudar aqui também atualiza a versão atual.
  */
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { AppShell } from '@/components/ui/AppShell';
 import { EtapasPipeline } from '@/components/ui/EtapasPipeline';
 import { CarregandoPagina } from '@/components/ui/CarregandoPagina';
+import { CampoFormaPagamento } from '@/components/ui/CampoFormaPagamento';
 import { card, input, btnPrimary, btnSoft, formatMoeda } from '@/components/ui/styles';
-import { agora, avancarEtapa, cotacoesImportadasStore, orcamentosStore } from '@/lib/mockData';
+import {
+  agora, avancarEtapa, cotacoesImportadasStore, descreverFormaPagamento, fornecedoresStore, orcamentosStore, versaoAtual,
+  type CotacaoImportada, type FormaPagamento,
+} from '@/lib/mockData';
 import { useLista } from '@/lib/store';
 import { podeVerEtapa, useSessao } from '@/lib/auth';
 import { montarComparativo, totalComEscolhas, totalPorFornecedor } from '../logic';
@@ -26,6 +37,7 @@ export function ComparativoPage() {
   const navigate = useNavigate();
   const sessao = useSessao();
   useLista(orcamentosStore);
+  const fornecedoresCadastrados = useLista(fornecedoresStore);
   const orcamento = orcamentoId ? orcamentosStore.obter(orcamentoId) : undefined;
   const todasCotacoes = useLista(cotacoesImportadasStore);
   const cotacoes = todasCotacoes.filter((c) => c.orcamentoId === orcamentoId);
@@ -39,6 +51,30 @@ export function ComparativoPage() {
     return <Navigate to="/obras" replace />;
   }
 
+  const jaMontado = orcamento.versoes.length > 0;
+  const versaoEmRascunho = jaMontado && versaoAtual(orcamento).status === 'rascunho';
+  const etapaObraEditavel = sessao?.perfil !== 'Encarregado' && (!jaMontado || versaoEmRascunho);
+
+  /** O que já foi escolhido na cotação; senão, a forma do cadastro do fornecedor como sugestão. */
+  function formaPagamentoDe(cotacao: CotacaoImportada): FormaPagamento | null {
+    if (cotacao.formaPagamento) return cotacao.formaPagamento;
+    const cadastro = fornecedoresCadastrados.find((f) => f.id === cotacao.fornecedorId);
+    return cadastro?.formaPagamento ? { forma: cadastro.formaPagamento, detalhe: '' } : null;
+  }
+
+  function mudarFormaPagamento(cotacao: CotacaoImportada, valor: FormaPagamento) {
+    cotacoesImportadasStore.atualizar(cotacao.id, { formaPagamento: valor });
+    if (versaoEmRascunho) {
+      const atual = versaoAtual(orcamento!);
+      const novasVersoes = orcamento!.versoes.map((v, i) =>
+        i === orcamento!.versoes.length - 1
+          ? { ...v, formasPagamento: { ...(atual.formasPagamento ?? {}), [cotacao.fornecedorNome]: valor } }
+          : v,
+      );
+      orcamentosStore.atualizar(orcamento!.id, { versoes: novasVersoes });
+    }
+  }
+
   function escolherFornecedor(item: string, fornecedor: string) {
     setEscolhas((atual) => {
       const novo = new Map(atual);
@@ -48,7 +84,14 @@ export function ComparativoPage() {
   }
 
   function montarOrcamento() {
-    const frete = cotacoes.reduce((soma, c) => soma + c.frete, 0);
+    // `Number()`: com frete em texto, 2+ cotações viravam "0150.000.00" — valor inválido
+    // que o banco recusava DEPOIS de apagar as versões (o orçamento ficava sem versão).
+    const frete = cotacoes.reduce((soma, c) => soma + (Number(c.frete) || 0), 0);
+    const formasPagamento: Record<string, FormaPagamento> = {};
+    for (const cotacao of cotacoes) {
+      const forma = formaPagamentoDe(cotacao);
+      if (forma) formasPagamento[cotacao.fornecedorNome] = forma;
+    }
     orcamentosStore.atualizar(orcamento!.id, {
       mapaMontadoEm: agora(),
       etapa: avancarEtapa(orcamento!.etapa, 'rascunho'),
@@ -59,6 +102,7 @@ export function ComparativoPage() {
           criadaEm: agora(),
           frete,
           totaisPorFornecedor: Object.fromEntries(totais),
+          formasPagamento,
           itens: linhas.map((linha) => ({
             item: linha.item,
             porFornecedor: Object.fromEntries(linha.porFornecedor),
@@ -70,12 +114,10 @@ export function ComparativoPage() {
     navigate(`/orcamento/${orcamento!.id}`);
   }
 
-  const jaMontado = orcamento.versoes.length > 0;
-
   if (cotacoes.length === 0) {
     return (
       <AppShell active="obras" backTo={`/mapas-cotacao/${orcamento.id}`} backLabel="Mapa de cotação" title="Comparativo de preços">
-        <EtapasPipeline orcamentoId={orcamento.id} etapaAlcancada={orcamento.etapa} atual="comparativo" />
+        <EtapasPipeline orcamento={orcamento} atual="comparativo" etapaObraEditavel={etapaObraEditavel} />
         <div className={card}>
           <p className="m-0 mb-3 text-sm text-texto-suave">Nenhuma cotação importada ainda — importe pelo menos uma no mapa de cotação.</p>
           <Link to={`/mapas-cotacao/${orcamento.id}/importar`} className={btnSoft}>Importar cotação</Link>
@@ -84,57 +126,91 @@ export function ComparativoPage() {
     );
   }
 
+  const formasEditaveis = !jaMontado || versaoEmRascunho;
+
   return (
     <AppShell active="obras" backTo={`/mapas-cotacao/${orcamento.id}`} backLabel="Mapa de cotação" title={`Comparativo de preços — Orçamento ${orcamento.codigo}`}>
-      <EtapasPipeline orcamentoId={orcamento.id} etapaAlcancada={orcamento.etapa} atual="comparativo" />
+      <EtapasPipeline orcamento={orcamento} atual="comparativo" etapaObraEditavel={etapaObraEditavel} />
       <div className="flex flex-wrap gap-5">
-        <div className={`${card} flex-[3]`} style={{ minWidth: 420 }}>
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="text-xs text-texto-suave">
-                <th className="pb-2 text-left font-normal">Item</th>
-                {fornecedores.map((nome) => (
-                  <th key={nome} className="pb-2 text-left font-normal">{nome}</th>
-                ))}
-                <th className="pb-2 text-left font-normal">Escolha</th>
-              </tr>
-            </thead>
-            <tbody>
-              {linhas.map((linha) => {
-                const escolhido = escolhas.get(linha.item) ?? linha.fornecedorSugerido;
-                return (
-                  <tr key={linha.item}>
-                    <td className="py-1.5 pr-2 text-texto">{linha.item}</td>
-                    {fornecedores.map((nome) => {
-                      const valor = linha.porFornecedor.get(nome);
-                      const sugerido = nome === linha.fornecedorSugerido;
-                      return (
-                        <td key={nome} className="py-1.5 pr-2">
-                          <div className={sugerido ? 'rounded-xl bg-primaria-fundo px-3 py-2' : 'rounded-xl border border-borda px-3 py-2'}>
-                            {valor !== undefined ? formatMoeda(valor) : '—'}
-                            {sugerido && <div className="text-xs text-primaria">sugerido</div>}
-                          </div>
-                        </td>
-                      );
-                    })}
-                    <td className="py-1.5 pr-2">
-                      <select className={input} value={escolhido} onChange={(e) => escolherFornecedor(linha.item, e.target.value)}>
-                        {Array.from(linha.porFornecedor.keys()).map((nome) => (
-                          <option key={nome} value={nome}>{nome}</option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                );
-              })}
-              <tr className="text-texto-suave">
-                <td className="py-1.5 text-xs">Frete</td>
-                {cotacoes.map((c) => (
-                  <td key={c.id} className="py-1.5 text-xs">{formatMoeda(c.frete)}</td>
-                ))}
-              </tr>
-            </tbody>
-          </table>
+        <div className="flex flex-[3] flex-col gap-5" style={{ minWidth: 420 }}>
+          <div className={card}>
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="text-xs text-texto-suave">
+                  <th className="pb-2 text-left font-normal">Item</th>
+                  {fornecedores.map((nome) => (
+                    <th key={nome} className="pb-2 text-left font-normal">{nome}</th>
+                  ))}
+                  <th className="pb-2 text-left font-normal">Escolha</th>
+                </tr>
+              </thead>
+              <tbody>
+                {linhas.map((linha) => {
+                  const escolhido = escolhas.get(linha.item) ?? linha.fornecedorSugerido;
+                  return (
+                    <tr key={linha.item}>
+                      <td className="py-1.5 pr-2 text-texto">{linha.item}</td>
+                      {fornecedores.map((nome) => {
+                        const valor = linha.porFornecedor.get(nome);
+                        const sugerido = nome === linha.fornecedorSugerido;
+                        return (
+                          <td key={nome} className="py-1.5 pr-2">
+                            <div className={sugerido ? 'rounded-xl bg-primaria-fundo px-3 py-2' : 'rounded-xl border border-borda px-3 py-2'}>
+                              {valor !== undefined ? formatMoeda(valor) : '—'}
+                              {sugerido && <div className="text-xs text-primaria">sugerido</div>}
+                            </div>
+                          </td>
+                        );
+                      })}
+                      <td className="py-1.5 pr-2">
+                        <select className={input} value={escolhido} onChange={(e) => escolherFornecedor(linha.item, e.target.value)}>
+                          {Array.from(linha.porFornecedor.keys()).map((nome) => (
+                            <option key={nome} value={nome}>{nome}</option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  );
+                })}
+                <tr className="text-texto-suave">
+                  <td className="py-1.5 text-xs">Frete</td>
+                  {cotacoes.map((c) => (
+                    <td key={c.id} className="py-1.5 text-xs">{formatMoeda(Number(c.frete) || 0)}</td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div className={card}>
+            <div className="mb-1 text-sm font-bold text-texto">Forma de pagamento por fornecedor</div>
+            <p className="mb-3 mt-0 text-xs text-texto-suave">
+              Aparece para o cliente no PDF do orçamento. Escolha uma opção e, se quiser, descreva as condições.
+            </p>
+            <div className="flex flex-col gap-3">
+              {cotacoes.map((cotacao) => (
+                <div key={cotacao.id} className="flex flex-wrap items-center gap-3 border-b border-borda pb-3 last:border-0 last:pb-0">
+                  <div className="w-40 flex-none text-sm font-bold text-texto">{cotacao.fornecedorNome}</div>
+                  <div className="min-w-[280px] flex-1">
+                    {formasEditaveis ? (
+                      <CampoFormaPagamento
+                        idBase={`pagamento-${cotacao.id}`}
+                        valor={formaPagamentoDe(cotacao)}
+                        onChange={(valor) => mudarFormaPagamento(cotacao, valor)}
+                      />
+                    ) : (
+                      <span className="text-sm text-texto-suave">
+                        {descreverFormaPagamento(versaoAtual(orcamento).formasPagamento?.[cotacao.fornecedorNome]) ?? 'não informada'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {!formasEditaveis && (
+              <p className="m-0 mt-3 text-xs text-texto-suave">Orçamento já enviado para aprovação — a forma de pagamento ficou congelada na versão.</p>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-1 flex-col gap-3" style={{ minWidth: 220 }}>

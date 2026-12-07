@@ -15,6 +15,13 @@
       "when": 1795817966439,
       "tag": "0001_lush_morlun",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796671391373,
+      "tag": "0002_notificacoes_por_pessoa_e_pagamento",
+      "breakpoints": true
     }
   ]
 }

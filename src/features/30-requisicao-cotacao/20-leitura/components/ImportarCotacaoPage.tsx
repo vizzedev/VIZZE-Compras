@@ -20,6 +20,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppShell } from '@/components/ui/AppShell';
+import { EtapaObraSelo } from '@/components/ui/EtapaObraSelo';
 import { card, input, label, btnPrimary, btnSecondary, pill, formatMoeda } from '@/components/ui/styles';
 import { cotacoesImportadasStore, fornecedoresStore, orcamentosStore, type Fornecedor } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
@@ -191,6 +192,7 @@ export function ImportarCotacaoPage() {
 
   return (
     <AppShell active="obras" backTo={`/mapas-cotacao/${orcamentoId}`} backLabel="Mapa de cotação" title={cotacaoExistente ? 'Revisar cotação importada' : 'Importar cotação'}>
+      {orcamento && <EtapaObraSelo orcamento={orcamento} />}
       <div className="flex flex-wrap gap-5">
         <div className="flex flex-[2] flex-col gap-4" style={{ minWidth: 340 }}>
           <div className={card}>

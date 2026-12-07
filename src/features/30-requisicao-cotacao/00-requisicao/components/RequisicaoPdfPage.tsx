@@ -50,9 +50,15 @@ export function RequisicaoPdfPage() {
           </div>
         </div>
 
-        <div className="mb-5 text-sm">
-          <div className="text-[11px] text-texto-suave">Obra</div>
-          <div className="text-texto">{orcamento.obraNome || '—'}</div>
+        <div className="mb-5 flex gap-8 text-sm">
+          <div>
+            <div className="text-[11px] text-texto-suave">Obra</div>
+            <div className="text-texto">{orcamento.obraNome || '—'}</div>
+          </div>
+          <div>
+            <div className="text-[11px] text-texto-suave">Etapa de obra</div>
+            <div className="font-bold text-texto">{orcamento.etapaObra ?? '—'}</div>
+          </div>
         </div>
 
         <table className="w-full border-collapse text-sm">

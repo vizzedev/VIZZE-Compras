@@ -9,17 +9,57 @@
  * links "Usuários" e "Painel" só aparecem para Master; "Fornecedores"
  * não aparece para Encarregado — esse perfil só cria requisição e dá
  * recebimento de material, não administra cadastro de fornecedor. O
- * sino mostra as notificações do perfil logado (engenheiro vê
- * "aguardando aprovação"; comprador vê as reprovações do que ele
- * mesmo montou) — clicar marca como lida e abre o orçamento.
+ * sino mostra as notificações de quem está logado (o servidor filtra —
+ * ver server/routes/notificacoes.ts), atualizadas sozinhas a cada 30 s
+ * — clicar marca como lida (só pra você) e abre o pedido na etapa certa.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { authStore, useSessao } from '@/lib/auth';
 import { btnPrimary } from '@/components/ui/styles';
-import { criarOrcamento, notificacoesStore } from '@/lib/mockData';
+import { criarOrcamento, notificacoesStore, orcamentosStore, rotaDoOrcamento } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
 import logoIcone from '@/assets/logo-vizze-icone.png';
+
+/** De quanto em quanto tempo o sino pergunta ao servidor se chegou notificação nova. */
+const INTERVALO_NOTIFICACOES_MS = 30_000;
+
+function formatarQuando(iso: string): string {
+  const data = new Date(iso);
+  return data.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+/**
+ * Antes as notificações eram buscadas UMA vez, ao abrir o app: uma
+ * notificação criada por outra pessoa (ex.: engenheiro reprovando) só
+ * aparecia pro comprador depois de um F5. Agora recarrega ao montar
+ * cada tela, a cada 30 s e quando a aba volta a ficar visível. Se
+ * chegou notificação de um orçamento que esta aba ainda não conhece
+ * (criado depois que ela abriu), recarrega os orçamentos também.
+ */
+function useNotificacoesAoVivo(ativo: boolean) {
+  useEffect(() => {
+    if (!ativo) return;
+    let cancelado = false;
+    async function atualizar() {
+      await notificacoesStore.recarregar();
+      if (cancelado) return;
+      const desconhecido = notificacoesStore.listar().some((n) => !orcamentosStore.obter(n.orcamentoId));
+      if (desconhecido && !orcamentosStore.carregando()) void orcamentosStore.recarregar();
+    }
+    function aoVoltarParaAba() {
+      if (document.visibilityState === 'visible') void atualizar();
+    }
+    void atualizar();
+    const intervalo = window.setInterval(() => void atualizar(), INTERVALO_NOTIFICACOES_MS);
+    document.addEventListener('visibilitychange', aoVoltarParaAba);
+    return () => {
+      cancelado = true;
+      window.clearInterval(intervalo);
+      document.removeEventListener('visibilitychange', aoVoltarParaAba);
+    };
+  }, [ativo]);
+}
 
 type NavItem = 'obras' | 'fornecedores' | 'orcamentos' | 'usuarios' | 'painel';
 
@@ -48,11 +88,13 @@ export function AppShell({ active, backTo, backLabel, title, children }: AppShel
       ? NAV_LINKS.filter((item) => item.key !== 'fornecedores')
       : NAV_LINKS;
 
-  const minhasNotificacoes = sessao
-    ? notificacoes
-        .filter((n) => n.perfilDestino === sessao.perfil && (!n.usuarioDestino || n.usuarioDestino === sessao.nome))
-        .sort((a, b) => b.criadaEm.localeCompare(a.criadaEm))
-    : [];
+  useNotificacoesAoVivo(Boolean(sessao));
+
+  // O servidor já devolve só as notificações de quem está logado (ver
+  // server/routes/notificacoes.ts) — aqui só ordena. O filtro antigo, por
+  // `usuarioDestino === nome`, escondia do comprador tudo que fosse de um
+  // pedido criado por outra pessoa (encarregado, master).
+  const minhasNotificacoes = sessao ? [...notificacoes].sort((a, b) => b.criadaEm.localeCompare(a.criadaEm)) : [];
   const naoLidas = minhasNotificacoes.filter((n) => !n.lida).length;
 
   async function sair() {
@@ -63,10 +105,19 @@ export function AppShell({ active, backTo, backLabel, title, children }: AppShel
     window.location.href = '/login';
   }
 
-  function abrirNotificacao(id: string, orcamentoId: string) {
-    notificacoesStore.atualizar(id, { lida: true });
+  async function abrirNotificacao(id: string, orcamentoId: string, lida: boolean) {
+    if (!lida) notificacoesStore.atualizar(id, { lida: true });
     setNotificacoesAbertas(false);
-    navigate(`/orcamento/${orcamentoId}`);
+    // Orçamento criado depois que esta aba abriu ainda não está no cache — busca antes de navegar.
+    if (!orcamentosStore.obter(orcamentoId)) await orcamentosStore.recarregar();
+    const orcamento = orcamentosStore.obter(orcamentoId);
+    navigate(orcamento ? rotaDoOrcamento(orcamento) : '/orcamentos');
+  }
+
+  function marcarTodasComoLidas() {
+    for (const n of minhasNotificacoes) {
+      if (!n.lida) notificacoesStore.atualizar(n.id, { lida: true });
+    }
   }
 
   async function novoOrcamento() {
@@ -119,21 +170,31 @@ export function AppShell({ active, backTo, backLabel, title, children }: AppShel
                 )}
               </button>
               {notificacoesAbertas && (
-                <div className="absolute right-0 top-11 z-10 w-80 overflow-hidden rounded-card bg-superficie shadow-card">
+                <div className="absolute right-0 top-11 z-10 w-96 overflow-hidden rounded-card bg-superficie shadow-card">
                   {minhasNotificacoes.length === 0 ? (
                     <p className="m-0 p-4 text-xs text-texto-suave">Nenhuma notificação por aqui.</p>
                   ) : (
-                    <div className="flex max-h-80 flex-col overflow-y-auto">
-                      {minhasNotificacoes.map((n) => (
-                        <button
-                          key={n.id}
-                          onClick={() => abrirNotificacao(n.id, n.orcamentoId)}
-                          className={`border-b border-borda p-3 text-left text-xs last:border-0 ${n.lida ? 'text-texto-suave' : 'bg-primaria-fundo font-medium text-texto'}`}
-                        >
-                          {n.mensagem}
-                        </button>
-                      ))}
-                    </div>
+                    <>
+                      {naoLidas > 0 && (
+                        <div className="flex justify-end border-b border-borda px-3 py-2">
+                          <button onClick={marcarTodasComoLidas} className="text-xs font-medium text-texto-suave">
+                            Marcar todas como lidas
+                          </button>
+                        </div>
+                      )}
+                      <div className="flex max-h-96 flex-col overflow-y-auto">
+                        {minhasNotificacoes.map((n) => (
+                          <button
+                            key={n.id}
+                            onClick={() => void abrirNotificacao(n.id, n.orcamentoId, n.lida)}
+                            className={`border-b border-borda p-3 text-left text-xs last:border-0 ${n.lida ? 'text-texto-suave' : 'bg-primaria-fundo font-medium text-texto'}`}
+                          >
+                            <span className="block">{n.mensagem}</span>
+                            <span className="mt-1 block text-[10px] text-texto-suave">{formatarQuando(n.criadaEm)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
                   )}
                 </div>
               )}

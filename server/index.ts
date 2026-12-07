@@ -20,7 +20,8 @@ import { rotaUsuarios } from './routes/usuarios';
 import { rotaOrcamentos } from './routes/orcamentos';
 import { rotaLeituraIA } from './routes/leituraIA';
 import { rotaCrud } from './routes/generico';
-import { obras, fornecedores, cotacoesImportadas, notificacoes } from './db/schema';
+import { rotaNotificacoes } from './routes/notificacoes';
+import { obras, fornecedores, cotacoesImportadas } from './db/schema';
 import { seedProducao } from './db/seed';
 import { db } from './db/client';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
@@ -47,8 +48,8 @@ async function bootstrap() {
   app.use('/api/ler-documento', rotaLeituraIA);
   app.use('/api/obras', rotaCrud(obras, obras.id));
   app.use('/api/fornecedores', rotaCrud(fornecedores, fornecedores.id));
-  app.use('/api/cotacoes', rotaCrud(cotacoesImportadas, cotacoesImportadas.id));
-  app.use('/api/notificacoes', rotaCrud(notificacoes, notificacoes.id, ['criadaEm']));
+  app.use('/api/cotacoes', rotaCrud(cotacoesImportadas, cotacoesImportadas.id, [], ['frete']));
+  app.use('/api/notificacoes', rotaNotificacoes);
 
   if (EM_PRODUCAO) {
     app.use(express.static(path.join(__dirname, '..', 'dist')));
@@ -61,6 +62,13 @@ async function bootstrap() {
     console.log(`Vizze Compras rodando na porta ${PORTA} (${EM_PRODUCAO ? 'produção' : 'desenvolvimento'})`);
   });
 }
+
+// Express 4 não captura erro de rota `async`: sem isto, uma única falha de
+// banco numa requisição (ex.: violação de FK) derrubava o processo inteiro
+// e o container reiniciava — perdendo as gravações em andamento de todo mundo.
+process.on('unhandledRejection', (erro) => {
+  console.error('[servidor] erro não tratado numa rota (processo segue de pé):', erro);
+});
 
 bootstrap().catch((erro) => {
   console.error('Falha ao iniciar o servidor:', erro);

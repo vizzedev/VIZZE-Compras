@@ -47,6 +47,7 @@ function paraVersaoCliente(v: typeof versoesOrcamento.$inferSelect) {
     justificativa: v.justificativa ?? undefined,
     editadoPor: v.editadoPor ?? undefined,
     notaEdicao: v.notaEdicao ?? undefined,
+    formasPagamento: v.formasPagamento,
   };
 }
 
@@ -148,6 +149,7 @@ interface VersaoCorpo {
   versao: number; status: string; itens: unknown; totaisPorFornecedor: unknown; frete: number;
   criadaEm?: string; enviadaParaAprovacaoEm?: string; decididaEm?: string;
   aprovadoPor?: string; justificativa?: string; editadoPor?: string; notaEdicao?: string;
+  formasPagamento?: unknown;
 }
 interface RecebimentoCorpo {
   id: string; tipo: string; itensRecebidos: unknown; fotoNotaFiscal: string; recebidoPor: string;
@@ -180,6 +182,7 @@ rotaOrcamentos.patch('/:id', async (req, res) => {
         decididaEm: v.decididaEm ? new Date(v.decididaEm) : null,
         aprovadoPor: v.aprovadoPor ?? null, justificativa: v.justificativa ?? null,
         editadoPor: v.editadoPor ?? null, notaEdicao: v.notaEdicao ?? null,
+        formasPagamento: v.formasPagamento ?? {},
       })));
     }
   }
@@ -210,13 +213,32 @@ rotaOrcamentos.patch('/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
-/** Excluir orçamento é exclusivo do Master — apaga em cascata versões, recebimentos, histórico e cotações importadas (FK `onDelete: 'cascade'` no schema). */
+/**
+ * Excluir apaga em cascata versões, recebimentos, histórico, cotações
+ * importadas e notificações (FK `onDelete: 'cascade'` no schema).
+ * Master exclui qualquer um. Comprador e Engenheiro só excluem enquanto
+ * ainda é pedido — requisição, mapa de cotação ou comparativo, ou seja,
+ * antes de virar orçamento (nenhuma versão montada). Encarregado nunca.
+ * Mesma regra de `podeExcluirOrcamento`, no cliente.
+ */
 rotaOrcamentos.delete('/:id', async (req, res) => {
-  const sessao = (req as typeof req & { sessao: Sessao }).sessao;
-  if (sessao.perfil !== 'Master') {
-    res.status(403).json({ erro: 'Só o Master pode excluir um orçamento.' });
-    return;
+  try {
+    const sessao = (req as typeof req & { sessao: Sessao }).sessao;
+    if (sessao.perfil !== 'Master') {
+      if (sessao.perfil !== 'Comprador' && sessao.perfil !== 'Engenheiro') {
+        res.status(403).json({ erro: 'Seu perfil não pode excluir pedidos.' });
+        return;
+      }
+      const versoes = await db.select({ id: versoesOrcamento.id }).from(versoesOrcamento).where(eq(versoesOrcamento.orcamentoId, req.params.id)).limit(1);
+      if (versoes.length > 0) {
+        res.status(403).json({ erro: 'Este pedido já virou orçamento — só o Master pode excluir.' });
+        return;
+      }
+    }
+    await db.delete(orcamentos).where(eq(orcamentos.id, req.params.id));
+    res.json({ ok: true });
+  } catch (erro) {
+    console.error('[orcamentos] DELETE falhou', erro);
+    res.status(500).json({ erro: 'Falha ao excluir.' });
   }
-  await db.delete(orcamentos).where(eq(orcamentos.id, req.params.id));
-  res.json({ ok: true });
 });

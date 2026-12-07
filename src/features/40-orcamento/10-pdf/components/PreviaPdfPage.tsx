@@ -9,12 +9,15 @@
  * snapshot congelado na versão aprovada do orçamento (não recalcula do
  * mapa de cotação ao vivo), para não mudar depois de emitido. Nome do
  * arquivo ao salvar: "obra - nº orçamento - data" (pedido do usuário).
+ * Mostra também a etapa de obra e a forma de pagamento de cada
+ * fornecedor (preenchida no comparativo) — pedido do usuário; a chave
+ * PIX do cadastro do fornecedor continua interna, nunca vai pro cliente.
  */
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { AppShell } from '@/components/ui/AppShell';
 import { CarregandoPagina } from '@/components/ui/CarregandoPagina';
 import { btnPrimary, btnSecondary, formatMoeda } from '@/components/ui/styles';
-import { orcamentosStore, versaoAtual } from '@/lib/mockData';
+import { descreverFormaPagamento, orcamentosStore, versaoAtual } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
 import { dataHojePtBr, montarNomeDocumento, useTituloDocumento } from '@/lib/nomeDocumentoPdf';
 
@@ -28,7 +31,7 @@ export function PreviaPdfPage() {
   );
 
   if (!orcamento && orcamentosStore.carregando()) return <CarregandoPagina />;
-  if (!orcamento) {
+  if (!orcamento || orcamento.versoes.length === 0) {
     return <Navigate to="/orcamentos" replace />;
   }
 
@@ -36,6 +39,7 @@ export function PreviaPdfPage() {
   const fornecedores = Object.keys(atual.totaisPorFornecedor);
   const subtotal = atual.itens.reduce((soma, item) => soma + (item.porFornecedor[item.fornecedorEscolhido] ?? 0), 0);
   const total = subtotal + atual.frete;
+  const fornecedoresEscolhidos = Array.from(new Set(atual.itens.map((item) => item.fornecedorEscolhido)));
 
   return (
     <AppShell active="orcamentos" title="Orçamento aprovado">
@@ -64,6 +68,10 @@ export function PreviaPdfPage() {
           <div>
             <div className="text-[11px] text-texto-suave">Cliente</div>
             <div className="text-texto">{orcamento.cliente}</div>
+          </div>
+          <div>
+            <div className="text-[11px] text-texto-suave">Etapa de obra</div>
+            <div className="font-bold text-texto">{orcamento.etapaObra ?? '—'}</div>
           </div>
           <div>
             <div className="text-[11px] text-texto-suave">Aprovado por</div>
@@ -111,6 +119,9 @@ export function PreviaPdfPage() {
             <div key={nome} className="rounded-xl bg-fundo p-3">
               <div className="text-[11px] text-texto-suave">Total {nome}</div>
               <div className="text-sm font-bold text-texto">{formatMoeda(valorTotal)}</div>
+              {descreverFormaPagamento(atual.formasPagamento?.[nome]) && (
+                <div className="mt-1 text-[11px] text-texto-suave">Pagamento: {descreverFormaPagamento(atual.formasPagamento?.[nome])}</div>
+              )}
             </div>
           ))}
         </div>
@@ -142,6 +153,26 @@ export function PreviaPdfPage() {
           <span className="text-texto-suave">Frete <span className="text-texto">{formatMoeda(atual.frete)}</span></span>
           <span className="font-bold text-texto">Total {formatMoeda(total)}</span>
         </div>
+
+        <div className="mb-2 mt-6 text-sm font-bold text-texto">Forma de pagamento</div>
+        <table className="w-full border-collapse text-sm">
+          <thead>
+            <tr className="text-xs text-texto-suave">
+              <th className="border-b border-borda pb-2 text-left font-normal">Fornecedor</th>
+              <th className="border-b border-borda pb-2 text-left font-normal">Forma / condições</th>
+            </tr>
+          </thead>
+          <tbody>
+            {fornecedoresEscolhidos.map((nome) => (
+              <tr key={nome}>
+                <td className="border-b border-borda py-2 text-texto">{nome}</td>
+                <td className="border-b border-borda py-2 text-texto">
+                  {descreverFormaPagamento(atual.formasPagamento?.[nome]) ?? 'A combinar'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
 
       <div className="flex justify-center gap-2 print:hidden">

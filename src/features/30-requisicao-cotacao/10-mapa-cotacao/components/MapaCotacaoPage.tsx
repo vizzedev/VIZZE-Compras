@@ -43,7 +43,7 @@ export function MapaCotacaoPage() {
 
   return (
     <AppShell active="obras" backTo={`/requisicao/${orcamento.id}`} backLabel="Requisição" title={`Mapa de cotação — Orçamento ${orcamento.codigo}`}>
-      <EtapasPipeline orcamentoId={orcamento.id} etapaAlcancada={orcamento.etapa} atual="cotacao" />
+      <EtapasPipeline orcamento={orcamento} atual="cotacao" etapaObraEditavel={sessao?.perfil !== 'Encarregado'} />
       <p className="-mt-3 text-xs text-texto-suave">Importe as respostas recebidas de cada fornecedor.</p>
 
       <div className={`${card} flex flex-col gap-3`}>
@@ -51,7 +51,7 @@ export function MapaCotacaoPage() {
           <p className="m-0 text-sm text-texto-suave">Nenhuma cotação importada ainda.</p>
         ) : (
           cotacoes.map((cotacao) => {
-            const total = cotacao.itens.reduce((soma, item) => soma + item.subtotal, 0) + cotacao.frete;
+            const total = cotacao.itens.reduce((soma, item) => soma + item.subtotal, 0) + (Number(cotacao.frete) || 0);
             return (
               <div key={cotacao.id} className="flex items-center justify-between border-b border-borda pb-3 last:border-0 last:pb-0">
                 <div>

@@ -60,6 +60,39 @@ export interface CotacaoImportada {
   readonly arquivo: string;
   readonly frete: number;
   readonly itens: readonly ItemCotacao[];
+  /** Condição de pagamento desta proposta, preenchida pelo comprador no comparativo. */
+  readonly formaPagamento?: FormaPagamento | null;
+}
+
+/**
+ * Forma de pagamento de uma proposta de fornecedor — escolhida no
+ * comparativo e mostrada ao cliente no PDF. `forma` é uma das opções
+ * fixas (`FORMAS_PAGAMENTO`) ou `'Outra'`; `detalhe` é texto livre
+ * (condições: "30/60/90 dias", "3x sem juros", ou a forma inteira
+ * quando `forma` é `'Outra'`).
+ */
+export interface FormaPagamento {
+  readonly forma: string;
+  readonly detalhe: string;
+}
+
+export const FORMAS_PAGAMENTO: readonly string[] = [
+  'PIX',
+  'Boleto',
+  'Transferência',
+  'Cartão de crédito',
+  'Cartão de débito',
+  'Dinheiro',
+  'Faturado',
+  'Outra',
+];
+
+/** Texto pronto pra exibir — `undefined` quando nada foi preenchido. */
+export function descreverFormaPagamento(f: FormaPagamento | null | undefined): string | undefined {
+  if (!f) return undefined;
+  const detalhe = f.detalhe.trim();
+  if (!f.forma || f.forma === 'Outra') return detalhe || undefined;
+  return detalhe ? `${f.forma} — ${detalhe}` : f.forma;
 }
 
 export const cotacoesImportadasStore = createStore<CotacaoImportada>('cotacoes');
@@ -120,6 +153,8 @@ export interface VersaoOrcamento {
   /** Preenchido quando esta versão nasce de uma edição num orçamento já aprovado (não de reprovação). */
   readonly editadoPor?: string;
   readonly notaEdicao?: string;
+  /** Forma de pagamento por fornecedor (chave = nome do fornecedor) — vai pro PDF do cliente. */
+  readonly formasPagamento?: Readonly<Record<string, FormaPagamento>>;
 }
 
 /**
@@ -240,7 +275,12 @@ export interface Orcamento {
   readonly mapaMontadoEm?: string;
   /** Prazo do pedido, escolhido na requisição — ver `NIVEIS_URGENCIA`. */
   readonly nivelUrgencia: NivelUrgencia;
-  /** Etapa de obra a que esta compra se destina — obrigatória só na aprovação (ver `ETAPAS_OBRA`). */
+  /**
+   * Etapa de obra (categoria) a que esta compra se destina — ver
+   * `ETAPAS_OBRA`. Escolhida já na requisição (obrigatória pra validar)
+   * e exibida em todas as telas até o recebimento; o engenheiro confirma
+   * ou corrige na aprovação. Orçamentos antigos podem não ter.
+   */
   readonly etapaObra?: string;
   readonly versoes: readonly VersaoOrcamento[];
   readonly recebimentos: readonly Recebimento[];
@@ -297,14 +337,17 @@ export function avancarEtapa(atual: EtapaOrcamento, proxima: EtapaOrcamento): Et
 }
 
 /**
- * Notificação entre engenheiro e comprador sobre um orçamento.
- * `usuarioDestino` filtra para quem montou aquele orçamento
- * especificamente; sem ele, todo o perfil vê (caso do engenheiro, que
- * não tem "dono" — qualquer um pode aprovar).
+ * Notificação sobre um orçamento. O SERVIDOR decide quem vê (ver
+ * `server/routes/notificacoes.ts`): sem `usuarioDestino`, todo mundo do
+ * `perfilDestino` vê (Master vê também as do Engenheiro; Encarregado só
+ * as das obras dele). `lida` já vem calculada pra pessoa logada — ler
+ * não marca como lida pros colegas do mesmo perfil.
  */
+export type PerfilDestino = 'Engenheiro' | 'Comprador' | 'Encarregado' | 'Master';
+
 export interface Notificacao {
   readonly id: string;
-  readonly perfilDestino: 'Engenheiro' | 'Comprador';
+  readonly perfilDestino: PerfilDestino;
   readonly usuarioDestino?: string;
   readonly mensagem: string;
   readonly orcamentoId: string;
@@ -314,10 +357,56 @@ export interface Notificacao {
 
 export const notificacoesStore = createStore<Notificacao>('notificacoes');
 
+/**
+ * Ponto único de criação de notificação. Comprador é notificado como
+ * PERFIL (todos os compradores), não pelo nome de quem criou o pedido:
+ * antes, `usuarioDestino = compradorResponsavel` mandava a notificação
+ * pra quem clicou em "+ Novo orçamento" — quando era um Encarregado ou
+ * o Master, nenhum comprador recebia nada.
+ */
+export function notificar(perfilDestino: PerfilDestino, orcamento: Orcamento, mensagem: string): void {
+  notificacoesStore.publicar({
+    perfilDestino,
+    mensagem,
+    orcamentoId: orcamento.id,
+    criadaEm: agora(),
+    lida: false,
+  });
+}
+
 export const orcamentosStore = createStore<Orcamento>('orcamentos');
 
 export function versaoAtual(orcamento: Orcamento): VersaoOrcamento {
   return orcamento.versoes[orcamento.versoes.length - 1];
+}
+
+/**
+ * Comprador e Engenheiro excluem enquanto ainda é pedido (requisição,
+ * mapa de cotação, comparativo — nenhuma versão montada); Master exclui
+ * qualquer um; Encarregado nunca. Mesma regra do servidor
+ * (`DELETE /api/orcamentos/:id`).
+ */
+export function podeExcluirOrcamento(perfil: string | undefined, orcamento: Orcamento): boolean {
+  if (perfil === 'Master') return true;
+  if (perfil === 'Comprador' || perfil === 'Engenheiro') return orcamento.versoes.length === 0;
+  return false;
+}
+
+/** Tela certa pra abrir um orçamento conforme a etapa em que ele está (listagem, notificações). */
+export function rotaDoOrcamento(orcamento: Orcamento): string {
+  const etapa = etapaAtual(orcamento);
+  if (etapa === 'requisicao') return `/requisicao/${orcamento.id}`;
+  if (etapa === 'cotacao') return `/mapas-cotacao/${orcamento.id}`;
+  if (etapa === 'comparativo') return `/comparativo/${orcamento.id}`;
+  // aprovado/recebimento_parcial/recebido vão para o detalhe do orçamento
+  // (de lá tem link para o PDF do cliente e para o recebimento).
+  return `/orcamento/${orcamento.id}`;
+}
+
+/** "Obra X · etapa Y" — sufixo padrão das mensagens de notificação. */
+export function resumoParaNotificacao(orcamento: Orcamento): string {
+  const obra = orcamento.obraNome || 'obra não definida';
+  return orcamento.etapaObra ? `${obra} · ${orcamento.etapaObra}` : obra;
 }
 
 /**

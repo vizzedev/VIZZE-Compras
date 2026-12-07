@@ -53,6 +53,8 @@ function createStore<T extends { id: string }>(recurso: string) {
     for (const listener of listeners) listener();
   }
 
+  let carregamentoEmAndamento: Promise<void> | null = null;
+
   async function carregar() {
     try {
       const resposta = await fetch(`/api/${recurso}`, { credentials: 'include' });
@@ -80,12 +82,57 @@ function createStore<T extends { id: string }>(recurso: string) {
     carregando(): boolean {
       return !carregado;
     },
+    /**
+     * Busca de novo a lista do servidor e substitui o cache local — é o
+     * que faz uma mudança feita por OUTRA pessoa (ex.: uma notificação
+     * nova) aparecer sem precisar dar F5. Chamadas simultâneas
+     * compartilham a mesma requisição.
+     */
+    recarregar(): Promise<void> {
+      carregamentoEmAndamento ??= carregar().finally(() => {
+        carregamentoEmAndamento = null;
+      });
+      return carregamentoEmAndamento;
+    },
+    /**
+     * Exclusão que ESPERA o servidor confirmar (ao contrário de `remover`):
+     * usada quando o servidor pode recusar por regra de perfil — sem
+     * isso o item sumiria da tela e voltaria no próximo carregamento.
+     * Devolve `null` se deu certo, ou a mensagem de erro.
+     */
+    async removerConfirmado(id: string): Promise<string | null> {
+      try {
+        const resposta = await fetch(`/api/${recurso}/${id}`, { method: 'DELETE', credentials: 'include' });
+        if (resposta.status === 401) {
+          relatarSessaoInvalida();
+          return 'Sessão expirada.';
+        }
+        if (!resposta.ok) {
+          const corpo = (await resposta.json().catch(() => ({}))) as { erro?: string };
+          return corpo.erro ?? `Não foi possível excluir (erro ${resposta.status}).`;
+        }
+      } catch {
+        return 'Sem conexão com o servidor — tente de novo.';
+      }
+      itens = itens.filter((item) => item.id !== id);
+      emitir();
+      return null;
+    },
     adicionar(item: Omit<T, 'id'>): T {
       const novo = { ...item, id: gerarId() } as T;
       itens = [...itens, novo];
       emitir();
       void persistir('POST', `/api/${recurso}`, novo);
       return novo;
+    },
+    /**
+     * Grava no servidor SEM colocar no cache local — pra itens que são
+     * de OUTRA pessoa (ex.: notificação pro perfil Compras criada pelo
+     * encarregado): se entrassem na lista local, apareceriam no sino de
+     * quem enviou até o próximo recarregamento.
+     */
+    publicar(item: Omit<T, 'id'>): void {
+      void persistir('POST', `/api/${recurso}`, { ...item, id: gerarId() });
     },
     /** Insere no cache local um item que o servidor já criou por uma rota dedicada (ex.: `criarOrcamento`, que precisa do código numerado de verdade) — não dispara POST, já está persistido. */
     inserirLocal(item: T) {

@@ -7,13 +7,16 @@
  * os já montados a partir de um comparativo — pedido do usuário. O
  * filtro mostra a etapa atual (`etapaAtual`, em mockData.ts), que
  * também diz quem está com ele agora. Encarregado só vê orçamentos da
- * obra em que foi cadastrado (`podeVerObra`).
+ * obra em que foi cadastrado (`podeVerObra`). Cada linha mostra a etapa
+ * de obra (categoria). Excluir: Master sempre; Comprador e Engenheiro
+ * enquanto ainda é pedido, antes de virar orçamento (`podeExcluirOrcamento`).
  */
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '@/components/ui/AppShell';
 import { card, btnSoft, pill, formatMoeda } from '@/components/ui/styles';
-import { NIVEIS_URGENCIA, etapaAtual, orcamentosStore, versaoAtual, type EtapaOrcamento } from '@/lib/mockData';
+import { EtapaObraSelo } from '@/components/ui/EtapaObraSelo';
+import { NIVEIS_URGENCIA, etapaAtual, orcamentosStore, podeExcluirOrcamento, rotaDoOrcamento, versaoAtual, type EtapaOrcamento } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
 import { podeVerEtapa, podeVerObra, useSessao } from '@/lib/auth';
 
@@ -43,16 +46,6 @@ const RESPONSAVEL: Record<EtapaOrcamento, string> = {
   recebido: 'Concluído',
 };
 
-function rotaDaEtapa(orcamentoId: string, etapa: EtapaOrcamento): string {
-  if (etapa === 'requisicao') return `/requisicao/${orcamentoId}`;
-  if (etapa === 'cotacao') return `/mapas-cotacao/${orcamentoId}`;
-  if (etapa === 'comparativo') return `/comparativo/${orcamentoId}`;
-  // aprovado/recebimento_parcial/recebido vão para o detalhe do orçamento
-  // (de lá tem link para o PDF do cliente e para o recebimento) — nunca
-  // direto para o recebimento, senão o comparativo/PDF ficam inacessíveis.
-  return `/orcamento/${orcamentoId}`;
-}
-
 const FILTROS: { valor: 'todos' | EtapaOrcamento; label: string }[] = [
   { valor: 'todos', label: 'Todos' },
   { valor: 'requisicao', label: 'Requisição' },
@@ -70,13 +63,14 @@ export function OrcamentosPage() {
   const todosOrcamentos = useLista(orcamentosStore);
   const orcamentos = todosOrcamentos.filter((o) => podeVerObra(sessao, o.obraId) && podeVerEtapa(sessao, etapaAtual(o)));
   const [filtro, setFiltro] = useState<'todos' | EtapaOrcamento>('todos');
+  const [erroExclusao, setErroExclusao] = useState<string | null>(null);
 
-  function excluir(event: React.MouseEvent, codigo: string, id: string) {
+  async function excluir(event: React.MouseEvent, codigo: string, id: string, aindaPedido: boolean) {
     event.preventDefault();
     event.stopPropagation();
-    if (window.confirm(`Excluir o orçamento ${codigo}? Essa ação não pode ser desfeita.`)) {
-      orcamentosStore.remover(id);
-    }
+    const oQue = aindaPedido ? 'o pedido' : 'o orçamento';
+    if (!window.confirm(`Excluir ${oQue} ${codigo}? Essa ação não pode ser desfeita.`)) return;
+    setErroExclusao(await orcamentosStore.removerConfirmado(id));
   }
 
   if (orcamentos.length === 0) {
@@ -109,6 +103,8 @@ export function OrcamentosPage() {
         ))}
       </div>
 
+      {erroExclusao && <p className="m-0 text-xs text-erro">{erroExclusao}</p>}
+
       {filtrados.length === 0 ? (
         <div className={card}>
           <p className="m-0 text-sm text-texto-suave">Nenhum orçamento com esse filtro.</p>
@@ -125,7 +121,7 @@ export function OrcamentosPage() {
             return (
               <Link
                 key={orcamento.id}
-                to={rotaDaEtapa(orcamento.id, etapa)}
+                to={rotaDoOrcamento(orcamento)}
                 className="flex items-center justify-between border-b border-borda p-4 no-underline last:border-0"
               >
                 <div>
@@ -138,16 +134,17 @@ export function OrcamentosPage() {
                     {total !== null && <> · {formatMoeda(total)}</>} · {RESPONSAVEL[etapa]}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <EtapaObraSelo orcamento={orcamento} compacto />
                   {orcamento.nivelUrgencia !== 'normal' && (
                     <span className={pill(TOM_URGENCIA[orcamento.nivelUrgencia])}>
                       {NIVEIS_URGENCIA.find((n) => n.valor === orcamento.nivelUrgencia)?.label}
                     </span>
                   )}
                   <span className={pill(status.tone)}>{status.texto}</span>
-                  {sessao?.perfil === 'Master' && (
+                  {podeExcluirOrcamento(sessao?.perfil, orcamento) && (
                     <button
-                      onClick={(event) => excluir(event, orcamento.codigo, orcamento.id)}
+                      onClick={(event) => void excluir(event, orcamento.codigo, orcamento.id, !montado)}
                       className="rounded-full border border-erro/20 bg-erro-fundo px-3 py-1 text-xs font-medium text-erro"
                     >
                       Excluir

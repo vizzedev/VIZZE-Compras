@@ -102,7 +102,7 @@ export async function seedDemo(): Promise<void> {
 
   await db.insert(notificacoes).values([
     { id: 'notif-1', perfilDestino: 'Engenheiro', mensagem: 'Orçamento OR-0047 (Residencial Vista Verde) aguardando aprovação.', orcamentoId: 'orc-e', criadaEm: new Date(horasAtras(6)), lida: false },
-    { id: 'notif-2', perfilDestino: 'Comprador', usuarioDestino: 'Marina Alves', mensagem: 'Orçamento OR-0048 (Edifício Alfa) foi reprovado: "Fornecedor escolhido está sem estoque imediato — troque para a Materiais São José."', orcamentoId: 'orc-f', criadaEm: new Date(horasAtras(96)), lida: true },
+    { id: 'notif-2', perfilDestino: 'Comprador', mensagem: 'Orçamento OR-0048 (Edifício Alfa) foi reprovado: "Fornecedor escolhido está sem estoque imediato — troque para a Materiais São José."', orcamentoId: 'orc-f', criadaEm: new Date(horasAtras(96)), lida: true, lidaPor: ['Marina Alves'] },
   ]);
 
   await db.insert(contadores).values({ id: 1, orcamentoProximo: 51, cotacaoProximo: 9 }).onConflictDoUpdate({

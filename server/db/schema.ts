@@ -83,6 +83,8 @@ export const versoesOrcamento = pgTable('versoes_orcamento', {
   justificativa: text('justificativa'),
   editadoPor: text('editado_por'),
   notaEdicao: text('nota_edicao'),
+  // { [fornecedorNome]: { forma, detalhe } } — congelado junto com a versão, vai pro PDF do cliente.
+  formasPagamento: jsonb('formas_pagamento').notNull().default({}),
 });
 
 export const cotacoesImportadas = pgTable('cotacoes_importadas', {
@@ -93,6 +95,8 @@ export const cotacoesImportadas = pgTable('cotacoes_importadas', {
   arquivo: text('arquivo').notNull().default(''),
   frete: numeric('frete', { precision: 14, scale: 2 }).notNull().default('0'),
   itens: jsonb('itens').notNull().default([]),
+  // { forma, detalhe } preenchido no comparativo — nulo até o comprador escolher.
+  formaPagamento: jsonb('forma_pagamento'),
 });
 
 export const recebimentos = pgTable('recebimentos', {
@@ -118,12 +122,15 @@ export const historicoOrcamento = pgTable('historico_orcamento', {
 
 export const notificacoes = pgTable('notificacoes', {
   id: text('id').primaryKey(),
-  perfilDestino: text('perfil_destino').notNull(), // 'Engenheiro' | 'Comprador'
+  perfilDestino: text('perfil_destino').notNull(), // 'Engenheiro' | 'Comprador' | 'Encarregado' | 'Master'
   usuarioDestino: text('usuario_destino'),
   mensagem: text('mensagem').notNull(),
   orcamentoId: text('orcamento_id').notNull().references(() => orcamentos.id, { onDelete: 'cascade' }),
   criadaEm: timestamp('criada_em', { withTimezone: true }).notNull().defaultNow(),
+  /** Legado (lida compartilhada pelo perfil inteiro) — substituído por `lidaPor`; não é mais lido. */
   lida: boolean('lida').notNull().default(false),
+  /** Nomes de quem já leu — "lida" passa a ser por pessoa, não pelo perfil todo. `"*"` = lida por todos (migração do legado). */
+  lidaPor: jsonb('lida_por').notNull().default([]),
 });
 
 export const orcamentosRelations = relations(orcamentos, ({ many, one }) => ({

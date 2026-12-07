@@ -19,15 +19,25 @@
  * necessário agora que o Encarregado existe e NÃO pode fazer isso.
  * Enviar para aprovação também não é tarefa do Encarregado (só cria
  * requisição e dá recebimento).
+ *
+ * A etapa de obra já vem da requisição (selo no topo); o engenheiro só
+ * confirma ou corrige ao aprovar. Forma de pagamento por fornecedor
+ * escolhido: editável em rascunho e na edição pós-aprovação, só leitura
+ * no resto — é o que vai para o PDF do cliente. Notificações via
+ * `notificar` (perfil inteiro; ver mockData.ts).
  */
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { AppShell } from '@/components/ui/AppShell';
 import { EtapasPipeline } from '@/components/ui/EtapasPipeline';
 import { CarregandoPagina } from '@/components/ui/CarregandoPagina';
+import { CampoFormaPagamento } from '@/components/ui/CampoFormaPagamento';
 import { HistoricoOrcamento } from './HistoricoOrcamento';
 import { card, input, btnPrimary, btnSecondary, btnDanger, btnSoft, pill, formatMoeda } from '@/components/ui/styles';
-import { ETAPAS_OBRA, NIVEIS_URGENCIA, agora, etapaAtual, notificacoesStore, orcamentosStore, statusRecebimento, versaoAtual, type ItemOrcamento } from '@/lib/mockData';
+import {
+  ETAPAS_OBRA, NIVEIS_URGENCIA, agora, descreverFormaPagamento, etapaAtual, notificar, orcamentosStore, resumoParaNotificacao, rotaDoOrcamento,
+  statusRecebimento, versaoAtual, type FormaPagamento, type ItemOrcamento,
+} from '@/lib/mockData';
 import { useLista } from '@/lib/store';
 import { podeVerEtapa, podeVerObra, useSessao } from '@/lib/auth';
 
@@ -53,17 +63,24 @@ export function OrcamentoPage() {
   const [justificativa, setJustificativa] = useState('');
   const [itensMarcados, setItensMarcados] = useState<ReadonlySet<string>>(new Set());
   const [erro, setErro] = useState<string | null>(null);
-  const [etapaObraSelecionada, setEtapaObraSelecionada] = useState(orcamento?.etapaObra ?? '');
+  // `null` = engenheiro ainda não mexeu: vale a etapa já escolhida na requisição.
+  const [etapaObraSelecionada, setEtapaObraSelecionada] = useState<string | null>(null);
   const [erroEtapaObra, setErroEtapaObra] = useState(false);
 
   const [editando, setEditando] = useState(false);
   const [itensEdicao, setItensEdicao] = useState<readonly ItemOrcamento[]>([]);
   const [freteEdicao, setFreteEdicao] = useState('0');
   const [notaEdicao, setNotaEdicao] = useState('');
+  const [formasEdicao, setFormasEdicao] = useState<Readonly<Record<string, FormaPagamento>>>({});
 
   if (!orcamento && orcamentosStore.carregando()) return <CarregandoPagina />;
   if (!orcamento || !podeVerObra(sessao, orcamento.obraId) || !podeVerEtapa(sessao, etapaAtual(orcamento))) {
     return <Navigate to="/orcamentos" replace />;
+  }
+  // Ainda é pedido (sem versão montada) — ex.: aberto por uma notificação
+  // de requisição nova. Sem isto a tela quebrava lendo `atual.itens`.
+  if (orcamento.versoes.length === 0) {
+    return <Navigate to={rotaDoOrcamento(orcamento)} replace />;
   }
 
   const atual = versaoAtual(orcamento);
@@ -75,6 +92,19 @@ export function OrcamentoPage() {
   const modoEdicaoItens = editando || emRascunho;
   const podeAprovar = sessao?.perfil === 'Engenheiro' || sessao?.perfil === 'Master';
   const podeEnviarParaAprovacao = sessao?.perfil !== 'Encarregado';
+  const etapaObraEscolhida = etapaObraSelecionada ?? orcamento.etapaObra ?? '';
+  const resumo = resumoParaNotificacao(orcamento);
+  // Fornecedores que de fato ficaram com algum item — são as condições de pagamento que importam.
+  const fornecedoresEscolhidos = Array.from(new Set(itensExibidos.map((item) => item.fornecedorEscolhido)));
+  const formasExibidas = editando ? formasEdicao : (atual.formasPagamento ?? {});
+
+  function mudarFormaPagamento(fornecedor: string, valor: FormaPagamento) {
+    if (editando) {
+      setFormasEdicao((atuais) => ({ ...atuais, [fornecedor]: valor }));
+    } else {
+      substituirVersaoAtual({ formasPagamento: { ...(atual.formasPagamento ?? {}), [fornecedor]: valor } });
+    }
+  }
 
   function substituirVersaoAtual(dados: Partial<ReturnType<typeof versaoAtual>>) {
     const novasVersoes = orcamento!.versoes.map((v, i) => (i === orcamento!.versoes.length - 1 ? { ...v, ...dados } : v));
@@ -101,31 +131,20 @@ export function OrcamentoPage() {
 
   function enviarParaAprovacao() {
     substituirVersaoAtual({ status: 'em_aprovacao', enviadaParaAprovacaoEm: agora() });
-    notificacoesStore.adicionar({
-      perfilDestino: 'Engenheiro',
-      mensagem: `Orçamento ${orcamento!.codigo} (${orcamento!.obraNome}) aguardando aprovação.`,
-      orcamentoId: orcamento!.id,
-      criadaEm: agora(),
-      lida: false,
-    });
+    notificar('Engenheiro', orcamento!, `Orçamento ${orcamento!.codigo} (${resumo}) aguardando aprovação — enviado por ${sessao?.nome ?? 'compras'}.`);
     navigate('/orcamentos');
   }
 
   function aprovar() {
-    if (!etapaObraSelecionada) {
+    if (!etapaObraEscolhida) {
       setErroEtapaObra(true);
       return;
     }
     substituirVersaoAtual({ status: 'aprovado', aprovadoPor: nomeSessao(), decididaEm: agora() });
-    orcamentosStore.atualizar(orcamento!.id, { etapaObra: etapaObraSelecionada });
-    notificacoesStore.adicionar({
-      perfilDestino: 'Comprador',
-      usuarioDestino: orcamento!.compradorResponsavel,
-      mensagem: `Orçamento ${orcamento!.codigo} (${orcamento!.obraNome}) foi aprovado — etapa: ${etapaObraSelecionada}.`,
-      orcamentoId: orcamento!.id,
-      criadaEm: agora(),
-      lida: false,
-    });
+    orcamentosStore.atualizar(orcamento!.id, { etapaObra: etapaObraEscolhida });
+    const comEtapa = { ...orcamento!, etapaObra: etapaObraEscolhida };
+    notificar('Comprador', comEtapa, `Orçamento ${orcamento!.codigo} (${resumoParaNotificacao(comEtapa)}) foi aprovado por ${sessao?.nome ?? 'o engenheiro'}.`);
+    notificar('Encarregado', comEtapa, `Compra aprovada: orçamento ${orcamento!.codigo} (${resumoParaNotificacao(comEtapa)}) — registre o recebimento quando o material chegar.`);
     navigate(`/orcamento/${orcamento!.id}/pdf`);
   }
 
@@ -160,14 +179,7 @@ export function OrcamentoPage() {
       decididaEm: undefined,
     };
     orcamentosStore.atualizar(orcamento!.id, { versoes: [...orcamento!.versoes.slice(0, -1), versaoReprovada, novaVersao] });
-    notificacoesStore.adicionar({
-      perfilDestino: 'Comprador',
-      usuarioDestino: orcamento!.compradorResponsavel,
-      mensagem: `Orçamento ${orcamento!.codigo} (${orcamento!.obraNome}) foi reprovado: "${justificativa}"`,
-      orcamentoId: orcamento!.id,
-      criadaEm: agoraIso,
-      lida: false,
-    });
+    notificar('Comprador', orcamento!, `Orçamento ${orcamento!.codigo} (${resumo}) foi reprovado por ${sessao?.nome ?? 'o engenheiro'}: "${justificativa}"`);
     navigate('/orcamentos');
   }
 
@@ -175,6 +187,7 @@ export function OrcamentoPage() {
     setItensEdicao(atual.itens);
     setFreteEdicao(String(atual.frete));
     setNotaEdicao('');
+    setFormasEdicao(atual.formasPagamento ?? {});
     setEditando(true);
   }
 
@@ -195,16 +208,10 @@ export function OrcamentoPage() {
       editadoPor: nomeSessao(),
       notaEdicao: notaEdicao.trim() || undefined,
       justificativa: undefined,
+      formasPagamento: formasEdicao,
     };
     orcamentosStore.atualizar(orcamento!.id, { versoes: [...orcamento!.versoes, novaVersao] });
-    notificacoesStore.adicionar({
-      perfilDestino: 'Comprador',
-      usuarioDestino: orcamento!.compradorResponsavel,
-      mensagem: `Orçamento ${orcamento!.codigo} (${orcamento!.obraNome}) foi editado pelo engenheiro após aprovado.`,
-      orcamentoId: orcamento!.id,
-      criadaEm: agora(),
-      lida: false,
-    });
+    notificar('Comprador', orcamento!, `Orçamento ${orcamento!.codigo} (${resumo}) foi editado por ${sessao?.nome ?? 'o engenheiro'} após aprovado.`);
     setEditando(false);
   }
 
@@ -218,11 +225,14 @@ export function OrcamentoPage() {
 
   return (
     <AppShell active="orcamentos" backTo="/orcamentos" backLabel="Orçamentos" title={`Orçamento ${orcamento.codigo} · versão ${atual.versao}`}>
-      <EtapasPipeline orcamentoId={orcamento.id} etapaAlcancada={orcamento.etapa} atual={atual.status} />
-      <p className="-mt-3 text-xs text-texto-suave">
+      <EtapasPipeline
+        orcamento={orcamento}
+        atual={atual.status}
+        etapaObraEditavel={emRascunho && sessao?.perfil !== 'Encarregado'}
+      />
+      <p className="m-0 text-xs text-texto-suave">
         Obra {orcamento.obraNome} · Cliente {orcamento.cliente} · Comprador {orcamento.compradorResponsavel}
         {' · '}{NIVEIS_URGENCIA.find((n) => n.valor === orcamento.nivelUrgencia)?.label}
-        {orcamento.etapaObra && <> · Etapa de obra: {orcamento.etapaObra}</>}
       </p>
       <span className={pill(status.tone)}>{status.texto}{editando ? ' · editando' : ''}</span>
 
@@ -303,6 +313,35 @@ export function OrcamentoPage() {
             </div>
           </div>
 
+          <div className={card}>
+            <div className="mb-1 text-sm font-bold text-texto">Forma de pagamento</div>
+            <p className="mb-3 mt-0 text-xs text-texto-suave">
+              {modoEdicaoItens
+                ? 'Por fornecedor escolhido — aparece para o cliente no PDF do orçamento.'
+                : 'Condição de cada fornecedor escolhido, como vai para o cliente.'}
+            </p>
+            <div className="flex flex-col gap-3">
+              {fornecedoresEscolhidos.map((fornecedor) => (
+                <div key={fornecedor} className="flex flex-wrap items-center gap-3 border-b border-borda pb-3 last:border-0 last:pb-0">
+                  <div className="w-40 flex-none text-sm font-bold text-texto">{fornecedor}</div>
+                  <div className="min-w-[260px] flex-1">
+                    {modoEdicaoItens ? (
+                      <CampoFormaPagamento
+                        idBase={`pagamento-${fornecedor}`}
+                        valor={formasExibidas[fornecedor]}
+                        onChange={(valor) => mudarFormaPagamento(fornecedor, valor)}
+                      />
+                    ) : (
+                      <span className={descreverFormaPagamento(formasExibidas[fornecedor]) ? 'text-sm text-texto' : 'text-sm text-alerta'}>
+                        {descreverFormaPagamento(formasExibidas[fornecedor]) ?? 'não informada'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
           {editando && (
             <div className={card}>
               <div className="mb-2.5 text-sm font-bold text-texto">Nota da edição (opcional)</div>
@@ -357,11 +396,11 @@ export function OrcamentoPage() {
             <div className={card}>
               <div className="mb-2 text-sm font-bold text-texto">Ações do engenheiro</div>
               <p className="mb-3 text-xs text-texto-suave">Visível só para o perfil Engenheiro ou Master</p>
-              <label className="mb-1 block text-xs text-texto-suave" htmlFor="etapaObra">Etapa de obra desta compra</label>
+              <label className="mb-1 block text-xs text-texto-suave" htmlFor="etapaObra">Etapa de obra desta compra (confirme ou corrija)</label>
               <select
                 id="etapaObra"
                 className={`${input} mb-1 w-full`}
-                value={etapaObraSelecionada}
+                value={etapaObraEscolhida}
                 onChange={(e) => {
                   setEtapaObraSelecionada(e.target.value);
                   setErroEtapaObra(false);
