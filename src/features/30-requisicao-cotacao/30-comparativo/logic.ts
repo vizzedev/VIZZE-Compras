@@ -6,9 +6,19 @@
  * Pré-condição: funciona com zero cotações (devolve lista vazia) — a
  * tela trata o estado vazio separadamente.
  * Invariante: cada item retornado aponta para o fornecedor com o menor
- * `subtotal` entre todas as cotações importadas para aquela descrição.
+ * `subtotal` entre todas as cotações importadas para aquele item.
+ *
+ * Cada fornecedor escreve o mesmo item de um jeito ("Argamassa AC-III
+ * 20kg" × "ARGAMASSA COLANTE ACIII 20KG"). Antes, o comparativo juntava
+ * só descrições idênticas: cada grafia virava uma linha separada, com o
+ * preço de um único fornecedor — que, sozinho, sempre aparecia como o
+ * "sugerido", e os preços dos outros fornecedores sumiam daquele item
+ * (bug do orçamento 0027). Agora cada item cotado é casado com o item da
+ * requisição (ou com uma linha já aberta por outro fornecedor) antes de
+ * agrupar — o mesmo casamento usado ao importar a cotação.
  */
-import type { CotacaoImportada } from '@/lib/mockData';
+import type { CotacaoImportada, ItemOrcamento } from '@/lib/mockData';
+import { casarComItemRequisicao, mesmoItem } from '../20-leitura/casarItemRequisicao';
 
 export interface LinhaComparativo {
   readonly item: string;
@@ -17,27 +27,80 @@ export interface LinhaComparativo {
   readonly fornecedorSugerido: string;
 }
 
-export function montarComparativo(cotacoes: readonly CotacaoImportada[]): readonly LinhaComparativo[] {
-  const nomesItens = Array.from(new Set(cotacoes.flatMap((c) => c.itens.map((i) => i.item))));
+interface LinhaEmMontagem {
+  readonly item: string;
+  quantidade: number;
+  readonly porFornecedor: Map<string, number>;
+}
 
-  return nomesItens.map((nomeItem) => {
-    const porFornecedor = new Map<string, number>();
-    let quantidade = 0;
+export function montarComparativo(
+  cotacoes: readonly CotacaoImportada[],
+  descricoesRequisicao: readonly string[] = [],
+): readonly LinhaComparativo[] {
+  const linhas: LinhaEmMontagem[] = [];
+
+  for (const cotacao of cotacoes) {
+    // Uma linha que esta cotação já preencheu não recebe outro item dela —
+    // dois itens diferentes do mesmo fornecedor nunca se sobrescrevem.
+    const preenchidasAqui = new Set<LinhaEmMontagem>();
+    for (const item of cotacao.itens) {
+      const ocupadas = Array.from(preenchidasAqui, (l) => l.item);
+      const candidatas = [...descricoesRequisicao, ...linhas.map((l) => l.item)].filter((n) => !ocupadas.some((o) => mesmoItem(o, n)));
+      const nome = casarComItemRequisicao(item.item, candidatas);
+      let linha = linhas.find((l) => !preenchidasAqui.has(l) && mesmoItem(l.item, nome));
+      if (!linha) {
+        linha = { item: nome, quantidade: 0, porFornecedor: new Map() };
+        linhas.push(linha);
+      }
+      linha.porFornecedor.set(cotacao.fornecedorNome, item.subtotal);
+      linha.quantidade = item.quantidade;
+      preenchidasAqui.add(linha);
+    }
+  }
+
+  // Ordem da requisição primeiro; itens fora dela no fim, na ordem em que apareceram.
+  const posicao = (nome: string) => {
+    const i = descricoesRequisicao.findIndex((d) => mesmoItem(d, nome));
+    return i >= 0 ? i : descricoesRequisicao.length;
+  };
+  const ordenadas = linhas
+    .map((linha, i) => ({ linha, i }))
+    .sort((a, b) => posicao(a.linha.item) - posicao(b.linha.item) || a.i - b.i)
+    .map(({ linha }) => linha);
+
+  return ordenadas.map((linha) => {
     let menorPreco = Number.POSITIVE_INFINITY;
     let fornecedorSugerido = '';
-
-    for (const cotacao of cotacoes) {
-      const item = cotacao.itens.find((i) => i.item === nomeItem);
-      if (!item) continue;
-      porFornecedor.set(cotacao.fornecedorNome, item.subtotal);
-      quantidade = item.quantidade;
-      if (item.subtotal < menorPreco) {
-        menorPreco = item.subtotal;
-        fornecedorSugerido = cotacao.fornecedorNome;
+    for (const [fornecedor, subtotal] of linha.porFornecedor) {
+      if (subtotal < menorPreco) {
+        menorPreco = subtotal;
+        fornecedorSugerido = fornecedor;
       }
     }
+    return { item: linha.item, quantidade: linha.quantidade, porFornecedor: linha.porFornecedor, fornecedorSugerido };
+  });
+}
 
-    return { item: nomeItem, quantidade, porFornecedor, fornecedorSugerido };
+/**
+ * Itens da versão do orçamento a partir do comparativo. `anteriores` são
+ * os itens da versão atual, quando ela já existe (atualizar um rascunho
+ * com cotações novas): a escolha de fornecedor e o ponto de atenção de
+ * cada item continuam, desde que o fornecedor ainda tenha cotado o item.
+ */
+export function itensDaVersao(
+  linhas: readonly LinhaComparativo[],
+  escolhas: ReadonlyMap<string, string>,
+  anteriores: readonly ItemOrcamento[] = [],
+): ItemOrcamento[] {
+  return linhas.map((linha) => {
+    const anterior = anteriores.find((i) => mesmoItem(i.item, linha.item));
+    const escolhaAnterior = anterior && linha.porFornecedor.has(anterior.fornecedorEscolhido) ? anterior.fornecedorEscolhido : undefined;
+    return {
+      item: linha.item,
+      porFornecedor: Object.fromEntries(linha.porFornecedor),
+      fornecedorEscolhido: escolhas.get(linha.item) ?? escolhaAnterior ?? linha.fornecedorSugerido,
+      ...(anterior?.pontoAtencao ? { pontoAtencao: true } : {}),
+    };
   });
 }
 

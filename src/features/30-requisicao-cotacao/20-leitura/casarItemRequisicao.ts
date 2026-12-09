@@ -14,7 +14,7 @@
  * diferente) do que casar errado.
  */
 function normalizar(texto: string): string {
-  return texto.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  return texto.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ');
 }
 
 function distanciaLevenshtein(a: string, b: string): number {
@@ -39,6 +39,36 @@ function distanciaLevenshtein(a: string, b: string): number {
 const LIMIAR_SIMILARIDADE = 0.5;
 
 /** Devolve a descrição da requisição mais parecida com `descricaoLida`, ou a própria `descricaoLida` se nenhuma passar do limiar. */
+/**
+ * Palavras significativas da descrição. "AC-III" vira "aciii" e "20 kg"
+ * vira "20kg", para a grafia do fornecedor e a da requisição baterem.
+ */
+function palavras(texto: string): Set<string> {
+  const limpo = normalizar(texto)
+    .replace(/[-./,]/g, '')
+    .replace(/(\d)\s+([a-z])/g, '$1$2');
+  return new Set(limpo.split(/[^a-z0-9²³]+/).filter((p) => p.length >= 2 || /\d/.test(p)));
+}
+
+/**
+ * Similaridade por palavras em comum. Levenshtein sozinho falha quando o
+ * fornecedor escreve a descrição bem mais longa (ex.: requisição
+ * "Argamassa AC-III 20kg" × cotação "ARGAMASSA COLANTE ACIII CINZA 20KG
+ * QUARTZOLIT"): os caracteres diferem muito, mas as palavras da
+ * requisição estão todas lá. Cobertura do lado menor só conta com 2+
+ * palavras em comum, para uma palavra genérica ("saco") não casar sozinha.
+ */
+function similaridadePorPalavras(a: string, b: string): number {
+  const pa = palavras(a);
+  const pb = palavras(b);
+  if (pa.size === 0 || pb.size === 0) return 0;
+  let comuns = 0;
+  for (const p of pa) if (pb.has(p)) comuns++;
+  const dice = (2 * comuns) / (pa.size + pb.size);
+  const coberturaMenor = comuns >= 2 ? comuns / Math.min(pa.size, pb.size) : 0;
+  return Math.max(dice, coberturaMenor);
+}
+
 export function casarComItemRequisicao(descricaoLida: string, descricoesRequisicao: readonly string[]): string {
   if (descricoesRequisicao.length === 0) return descricaoLida;
   const alvo = normalizar(descricaoLida);
@@ -47,7 +77,10 @@ export function casarComItemRequisicao(descricaoLida: string, descricoesRequisic
   for (const candidata of descricoesRequisicao) {
     const candidataNormalizada = normalizar(candidata);
     const tamanhoMaximo = Math.max(alvo.length, candidataNormalizada.length) || 1;
-    const similaridade = 1 - distanciaLevenshtein(alvo, candidataNormalizada) / tamanhoMaximo;
+    const similaridade = Math.max(
+      1 - distanciaLevenshtein(alvo, candidataNormalizada) / tamanhoMaximo,
+      similaridadePorPalavras(descricaoLida, candidata),
+    );
     if (similaridade > melhorSimilaridade) {
       melhorSimilaridade = similaridade;
       melhorDescricao = candidata;

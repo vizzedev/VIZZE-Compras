@@ -8,7 +8,10 @@
  * — pedido do usuário. Lê a obra direto do orçamento (`:orcamentoId`),
  * já preenchida desde a requisição. "Montar orçamento" só roda uma
  * vez — depois disso, os ajustes finais (fornecedor, frete) são feitos
- * na própria tela do orçamento, que já tem esse editor.
+ * na própria tela do orçamento, que já tem esse editor. Exceção: com a
+ * versão ainda em rascunho, "Atualizar orçamento com estas cotações"
+ * regrava na versão os preços de todos os fornecedores (para cotações
+ * importadas depois de montar chegarem ao orçamento e ao PDF).
  *
  * Forma de pagamento por fornecedor (pedido do usuário): opção fixa +
  * texto livre (`CampoFormaPagamento`), gravada na própria cotação ao
@@ -30,7 +33,7 @@ import {
 } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
 import { podeVerEtapa, useSessao } from '@/lib/auth';
-import { montarComparativo, totalComEscolhas, totalPorFornecedor } from '../logic';
+import { itensDaVersao, montarComparativo, totalComEscolhas, totalPorFornecedor } from '../logic';
 
 export function ComparativoPage() {
   const { orcamentoId } = useParams();
@@ -41,7 +44,7 @@ export function ComparativoPage() {
   const orcamento = orcamentoId ? orcamentosStore.obter(orcamentoId) : undefined;
   const todasCotacoes = useLista(cotacoesImportadasStore);
   const cotacoes = todasCotacoes.filter((c) => c.orcamentoId === orcamentoId);
-  const linhas = montarComparativo(cotacoes);
+  const linhas = montarComparativo(cotacoes, orcamento?.itensRequisicao.map((i) => i.descricao) ?? []);
   const totais = totalPorFornecedor(cotacoes);
   const fornecedores = cotacoes.map((c) => c.fornecedorNome);
   const [escolhas, setEscolhas] = useState<ReadonlyMap<string, string>>(new Map());
@@ -103,14 +106,32 @@ export function ComparativoPage() {
           frete,
           totaisPorFornecedor: Object.fromEntries(totais),
           formasPagamento,
-          itens: linhas.map((linha) => ({
-            item: linha.item,
-            porFornecedor: Object.fromEntries(linha.porFornecedor),
-            fornecedorEscolhido: escolhas.get(linha.item) ?? linha.fornecedorSugerido,
-          })),
+          itens: itensDaVersao(linhas, escolhas),
         },
       ],
     });
+    navigate(`/orcamento/${orcamento!.id}`);
+  }
+
+  /**
+   * Rascunho já montado: regrava na versão atual os preços de TODOS os
+   * fornecedores (inclusive cotações importadas depois de montar), sem
+   * criar versão nova. Mantém as escolhas de fornecedor, o frete e a
+   * forma de pagamento já ajustados na tela do orçamento.
+   */
+  function atualizarRascunho() {
+    const atual = versaoAtual(orcamento!);
+    const formasPagamento: Record<string, FormaPagamento> = { ...(atual.formasPagamento ?? {}) };
+    for (const cotacao of cotacoes) {
+      const forma = formaPagamentoDe(cotacao);
+      if (forma && !formasPagamento[cotacao.fornecedorNome]) formasPagamento[cotacao.fornecedorNome] = forma;
+    }
+    const novasVersoes = orcamento!.versoes.map((v, i) =>
+      i === orcamento!.versoes.length - 1
+        ? { ...v, totaisPorFornecedor: Object.fromEntries(totais), formasPagamento, itens: itensDaVersao(linhas, escolhas, atual.itens) }
+        : v,
+    );
+    orcamentosStore.atualizar(orcamento!.id, { versoes: novasVersoes });
     navigate(`/orcamento/${orcamento!.id}`);
   }
 
@@ -227,6 +248,16 @@ export function ComparativoPage() {
           {jaMontado ? (
             <div className={card}>
               <p className="m-0 mb-3 text-xs text-texto-suave">Orçamento já montado — ajuste fornecedor e frete na tela do orçamento.</p>
+              {versaoEmRascunho && (
+                <>
+                  <button className={`${btnSoft} mb-2 block w-full text-center`} onClick={atualizarRascunho}>
+                    Atualizar orçamento com estas cotações
+                  </button>
+                  <p className="m-0 mb-3 text-[11px] text-texto-suave">
+                    Leva para o orçamento (e o PDF) os preços de todos os fornecedores acima, inclusive cotações importadas depois de montar.
+                  </p>
+                </>
+              )}
               <Link to={`/orcamento/${orcamento.id}`} className={`${btnPrimary} block text-center`}>
                 Ir para o orçamento
               </Link>
