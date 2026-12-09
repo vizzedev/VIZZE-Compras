@@ -33,7 +33,7 @@ import {
 } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
 import { podeVerEtapa, useSessao } from '@/lib/auth';
-import { itensDaVersao, montarComparativo, rotulosFornecedores, totalComEscolhas, totalPorFornecedor } from '../logic';
+import { freteDosEscolhidos, itensDaVersao, montarComparativo, rotulosFornecedores, totalComEscolhas, totalPorFornecedor } from '../logic';
 
 export function ComparativoPage() {
   const { orcamentoId } = useParams();
@@ -89,9 +89,9 @@ export function ComparativoPage() {
   }
 
   function montarOrcamento() {
-    // `Number()`: com frete em texto, 2+ cotações viravam "0150.000.00" — valor inválido
-    // que o banco recusava DEPOIS de apagar as versões (o orçamento ficava sem versão).
-    const frete = cotacoes.reduce((soma, c) => soma + (Number(c.frete) || 0), 0);
+    // Só o frete de quem ficou com algum item (ver `freteDosEscolhidos`).
+    const itens = itensDaVersao(linhas, escolhas);
+    const frete = freteDosEscolhidos(cotacoes, itens);
     const formasPagamento: Record<string, FormaPagamento> = {};
     for (const cotacao of cotacoes) {
       const forma = formaPagamentoDe(cotacao);
@@ -108,7 +108,7 @@ export function ComparativoPage() {
           frete,
           totaisPorFornecedor: Object.fromEntries(totais),
           formasPagamento,
-          itens: itensDaVersao(linhas, escolhas),
+          itens,
         },
       ],
     });
@@ -118,11 +118,17 @@ export function ComparativoPage() {
   /**
    * Rascunho já montado: regrava na versão atual os preços de TODOS os
    * fornecedores (inclusive cotações importadas depois de montar), sem
-   * criar versão nova. Mantém as escolhas de fornecedor, o frete e a
-   * forma de pagamento já ajustados na tela do orçamento.
+   * criar versão nova. Mantém as escolhas de fornecedor e a
+   * forma de pagamento já ajustados na tela do orçamento. Frete: se ainda
+   * é o calculado automaticamente (soma de todas as cotações, regra antiga),
+   * recalcula só com os fornecedores escolhidos; se foi digitado à mão, fica.
    */
   function atualizarRascunho() {
     const atual = versaoAtual(orcamento!);
+    const itens = itensDaVersao(linhas, escolhas, atual.itens);
+    const freteRegraAntiga = cotacoes.reduce((soma, c) => soma + (Number(c.frete) || 0), 0);
+    const freteAutomatico = Math.abs(atual.frete - freteRegraAntiga) < 0.005 || Math.abs(atual.frete - freteDosEscolhidos(cotacoes, atual.itens)) < 0.005;
+    const frete = freteAutomatico ? freteDosEscolhidos(cotacoes, itens) : atual.frete;
     const formasPagamento: Record<string, FormaPagamento> = { ...(atual.formasPagamento ?? {}) };
     for (const cotacao of cotacoes) {
       const forma = formaPagamentoDe(cotacao);
@@ -130,7 +136,7 @@ export function ComparativoPage() {
     }
     const novasVersoes = orcamento!.versoes.map((v, i) =>
       i === orcamento!.versoes.length - 1
-        ? { ...v, totaisPorFornecedor: Object.fromEntries(totais), formasPagamento, itens: itensDaVersao(linhas, escolhas, atual.itens) }
+        ? { ...v, totaisPorFornecedor: Object.fromEntries(totais), formasPagamento, itens, frete }
         : v,
     );
     orcamentosStore.atualizar(orcamento!.id, { versoes: novasVersoes });

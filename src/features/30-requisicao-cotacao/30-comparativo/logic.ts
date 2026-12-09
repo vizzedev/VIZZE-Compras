@@ -132,6 +132,19 @@ export function totalPorFornecedor(cotacoes: readonly CotacaoImportada[]): Reado
   return totais;
 }
 
+/**
+ * Frete do orçamento: soma só o frete dos fornecedores que ficaram com
+ * pelo menos um item (decisão do usuário, 2026-12-09). Antes somava o
+ * frete de TODAS as cotações, inclusive de quem não forneceu nada.
+ */
+export function freteDosEscolhidos(cotacoes: readonly CotacaoImportada[], itens: readonly ItemOrcamento[]): number {
+  const rotulos = rotulosFornecedores(cotacoes);
+  const escolhidos = new Set(itens.map((i) => i.fornecedorEscolhido));
+  return cotacoes
+    .filter((c) => escolhidos.has(rotulos.get(c.id)!))
+    .reduce((soma, c) => soma + (Number(c.frete) || 0), 0);
+}
+
 export function totalSugerido(linhas: readonly LinhaComparativo[]): number {
   return linhas.reduce((soma, linha) => soma + (linha.porFornecedor.get(linha.fornecedorSugerido) ?? 0), 0);
 }
