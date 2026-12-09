@@ -28,6 +28,8 @@ export interface ItemLidoCotacao {
   readonly descricao: string;
   readonly quantidade: number;
   readonly precoUnitario: number;
+  /** Valor total da linha — usado quando o documento não traz o unitário. */
+  readonly precoTotal?: number;
 }
 
 export interface LeituraCotacao {
@@ -106,6 +108,7 @@ function normalizarCotacao(bruto: unknown): LeituraCotacao {
         descricao: paraTextoSeguro(i.descricao),
         quantidade: paraNumeroSeguro(i.quantidade),
         precoUnitario: paraNumeroSeguro(i.precoUnitario),
+        precoTotal: paraNumeroSeguro(i.precoTotal),
       };
     }),
   };

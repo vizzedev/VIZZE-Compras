@@ -160,56 +160,66 @@ interface HistoricoCorpo {
 }
 
 rotaOrcamentos.patch('/:id', async (req, res) => {
-  const id = req.params.id;
-  const corpo = req.body as Record<string, unknown>;
-  const { versoes: versoesNovas, recebimentos: recebimentosNovos, historico: historicoNovo, ...escalares } = corpo;
+  // Uma transação só: antes, se o INSERT das versões falhasse depois do
+  // DELETE, o orçamento ficava sem nenhuma versão — e sem os preços de
+  // todos os fornecedores. Agora ou grava tudo, ou nada muda.
+  try {
+    await db.transaction(async (tx) => {
+      const id = req.params.id;
+      const corpo = req.body as Record<string, unknown>;
+      const { versoes: versoesNovas, recebimentos: recebimentosNovos, historico: historicoNovo, ...escalares } = corpo;
 
-  for (const campo of CAMPOS_DATA_ORCAMENTO) {
-    if (typeof escalares[campo] === 'string') escalares[campo] = new Date(escalares[campo] as string);
-  }
-  if (Object.keys(escalares).length > 0) {
-    await db.update(orcamentos).set(escalares).where(eq(orcamentos.id, id));
-  }
+      for (const campo of CAMPOS_DATA_ORCAMENTO) {
+        if (typeof escalares[campo] === 'string') escalares[campo] = new Date(escalares[campo] as string);
+      }
+      if (Object.keys(escalares).length > 0) {
+        await tx.update(orcamentos).set(escalares).where(eq(orcamentos.id, id));
+      }
 
-  if (Array.isArray(versoesNovas)) {
-    await db.delete(versoesOrcamento).where(eq(versoesOrcamento.orcamentoId, id));
-    if (versoesNovas.length > 0) {
-      await db.insert(versoesOrcamento).values((versoesNovas as VersaoCorpo[]).map((v) => ({
-        id: gerarId(), orcamentoId: id, versao: v.versao, status: v.status, itens: v.itens,
-        totaisPorFornecedor: v.totaisPorFornecedor, frete: String(v.frete ?? 0),
-        criadaEm: v.criadaEm ? new Date(v.criadaEm) : new Date(),
-        enviadaParaAprovacaoEm: v.enviadaParaAprovacaoEm ? new Date(v.enviadaParaAprovacaoEm) : null,
-        decididaEm: v.decididaEm ? new Date(v.decididaEm) : null,
-        aprovadoPor: v.aprovadoPor ?? null, justificativa: v.justificativa ?? null,
-        editadoPor: v.editadoPor ?? null, notaEdicao: v.notaEdicao ?? null,
-        formasPagamento: v.formasPagamento ?? {},
-      })));
-    }
-  }
+      if (Array.isArray(versoesNovas)) {
+        await tx.delete(versoesOrcamento).where(eq(versoesOrcamento.orcamentoId, id));
+        if (versoesNovas.length > 0) {
+          await tx.insert(versoesOrcamento).values((versoesNovas as VersaoCorpo[]).map((v) => ({
+            id: gerarId(), orcamentoId: id, versao: v.versao, status: v.status, itens: v.itens,
+            totaisPorFornecedor: v.totaisPorFornecedor, frete: String(v.frete ?? 0),
+            criadaEm: v.criadaEm ? new Date(v.criadaEm) : new Date(),
+            enviadaParaAprovacaoEm: v.enviadaParaAprovacaoEm ? new Date(v.enviadaParaAprovacaoEm) : null,
+            decididaEm: v.decididaEm ? new Date(v.decididaEm) : null,
+            aprovadoPor: v.aprovadoPor ?? null, justificativa: v.justificativa ?? null,
+            editadoPor: v.editadoPor ?? null, notaEdicao: v.notaEdicao ?? null,
+            formasPagamento: v.formasPagamento ?? {},
+          })));
+        }
+      }
 
-  if (Array.isArray(recebimentosNovos)) {
-    await db.delete(recebimentos).where(eq(recebimentos.orcamentoId, id));
-    if (recebimentosNovos.length > 0) {
-      await db.insert(recebimentos).values((recebimentosNovos as RecebimentoCorpo[]).map((r) => ({
-        id: r.id, orcamentoId: id, tipo: r.tipo, itensRecebidos: r.itensRecebidos,
-        fotoNotaFiscal: r.fotoNotaFiscal, recebidoPor: r.recebidoPor,
-        recebidoEm: r.recebidoEm ? new Date(r.recebidoEm) : new Date(),
-        observacao: r.observacao ?? null,
-      })));
-    }
-  }
+      if (Array.isArray(recebimentosNovos)) {
+        await tx.delete(recebimentos).where(eq(recebimentos.orcamentoId, id));
+        if (recebimentosNovos.length > 0) {
+          await tx.insert(recebimentos).values((recebimentosNovos as RecebimentoCorpo[]).map((r) => ({
+            id: r.id, orcamentoId: id, tipo: r.tipo, itensRecebidos: r.itensRecebidos,
+            fotoNotaFiscal: r.fotoNotaFiscal, recebidoPor: r.recebidoPor,
+            recebidoEm: r.recebidoEm ? new Date(r.recebidoEm) : new Date(),
+            observacao: r.observacao ?? null,
+          })));
+        }
+      }
 
-  if (Array.isArray(historicoNovo)) {
-    await db.delete(historicoOrcamento).where(eq(historicoOrcamento.orcamentoId, id));
-    if (historicoNovo.length > 0) {
-      await db.insert(historicoOrcamento).values((historicoNovo as HistoricoCorpo[]).map((h) => ({
-        id: h.id, orcamentoId: id, tipo: h.tipo, descricao: h.descricao,
-        justificativa: h.justificativa, autor: h.autor,
-        registradoEm: h.registradoEm ? new Date(h.registradoEm) : new Date(),
-      })));
-    }
+      if (Array.isArray(historicoNovo)) {
+        await tx.delete(historicoOrcamento).where(eq(historicoOrcamento.orcamentoId, id));
+        if (historicoNovo.length > 0) {
+          await tx.insert(historicoOrcamento).values((historicoNovo as HistoricoCorpo[]).map((h) => ({
+            id: h.id, orcamentoId: id, tipo: h.tipo, descricao: h.descricao,
+            justificativa: h.justificativa, autor: h.autor,
+            registradoEm: h.registradoEm ? new Date(h.registradoEm) : new Date(),
+          })));
+        }
+      }
+    });
+  } catch (erro) {
+    console.error(`[orcamentos] PATCH ${req.params.id} falhou`, erro);
+    res.status(500).json({ erro: 'Falha ao gravar o orçamento.' });
+    return;
   }
-
   res.json({ ok: true });
 });
 

@@ -22,18 +22,11 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { AppShell } from '@/components/ui/AppShell';
 import { EtapaObraSelo } from '@/components/ui/EtapaObraSelo';
 import { card, input, label, btnPrimary, btnSecondary, pill, formatMoeda } from '@/components/ui/styles';
-import { cotacoesImportadasStore, fornecedoresStore, orcamentosStore, type Fornecedor } from '@/lib/mockData';
+import { cotacoesImportadasStore, fornecedoresStore, orcamentosStore, type CotacaoImportada, type Fornecedor } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
 import { lerCotacao, paraNumeroSeguro } from '@/lib/leituraDocumento';
 import { gerarId } from '@/lib/id';
-import { casarComItemRequisicao, mesmoItem } from '../casarItemRequisicao';
-
-interface ItemImportado {
-  readonly id: string;
-  descricao: string;
-  quantidade: string;
-  precoUnitario: string;
-}
+import { itensParaSalvar, mesclarLeitura, type ItemImportado } from '../logic';
 
 const FORNECEDOR_VAZIO = { nome: '', cnpj: '', telefone: '', email: '', formaPagamento: 'PIX' as Fornecedor['formaPagamento'], chavePix: '' };
 
@@ -42,6 +35,12 @@ function novoId() {
 }
 
 /** Mesma conversão da leitura por IA — aceita "1.250,00" digitado à mão. */
+function itensDaCotacao(cotacao: CotacaoImportada): ItemImportado[] {
+  return cotacao.itens.map((item) => ({
+    id: novoId(), descricao: item.item, quantidade: String(item.quantidade), precoUnitario: Number(item.precoUnitario).toFixed(2).replace('.', ','),
+  }));
+}
+
 function paraNumero(valor: string): number {
   return paraNumeroSeguro(valor);
 }
@@ -50,6 +49,7 @@ export function ImportarCotacaoPage() {
   const navigate = useNavigate();
   const { orcamentoId, cotacaoId } = useParams();
   const voltarParaMapa = () => navigate(`/mapas-cotacao/${orcamentoId}`);
+  useLista(cotacoesImportadasStore);
   const cotacaoExistente = cotacaoId ? cotacoesImportadasStore.obter(cotacaoId) : undefined;
   useLista(orcamentosStore);
   const orcamento = orcamentoId ? orcamentosStore.obter(orcamentoId) : undefined;
@@ -59,9 +59,7 @@ export function ImportarCotacaoPage() {
   const [arquivo, setArquivo] = useState<string | null>(cotacaoExistente?.arquivo ?? null);
   const [lendo, setLendo] = useState(false);
   const [itens, setItens] = useState<ItemImportado[]>(() => {
-    if (cotacaoExistente) {
-      return cotacaoExistente.itens.map((item) => ({ id: novoId(), descricao: item.item, quantidade: String(item.quantidade), precoUnitario: item.precoUnitario.toFixed(2).replace('.', ',') }));
-    }
+    if (cotacaoExistente) return itensDaCotacao(cotacaoExistente);
     // Nova importação: a tabela já nasce com os itens da requisição, como modelo — sem quantidade/preço ainda.
     return (orcamento?.itensRequisicao ?? []).map((item) => ({ id: novoId(), descricao: item.descricao, quantidade: '', precoUnitario: '' }));
   });
@@ -73,19 +71,35 @@ export function ImportarCotacaoPage() {
   });
   const [erro, setErro] = useState<string | null>(null);
   const [erroLeitura, setErroLeitura] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
 
   // Mesmo caso de corrida de carregamento do RequisicaoPage: se a página
   // abriu antes do orçamento (ou da cotação existente) chegar do cache
   // local, preenche assim que chegar, sem precisar remontar a tela.
   const jaSincronizou = useRef(false);
+  // Antes marcava como sincronizado mesmo sem nada ter chegado: com F5 em
+  // "Revisar", a tabela abria VAZIA e salvar regravava a cotação sem os
+  // preços que ela tinha. Agora só sincroniza quando os dados chegam.
   useEffect(() => {
     if (jaSincronizou.current) return;
-    if (cotacaoId && !cotacaoExistente) return; // ainda esperando a cotação existente carregar
+    if (cotacaoId) {
+      if (!cotacaoExistente || fornecedoresStore.carregando()) return; // ainda carregando
+      jaSincronizou.current = true;
+      if (itens.length > 0) return;
+      setItens(itensDaCotacao(cotacaoExistente));
+      setArquivo(cotacaoExistente.arquivo);
+      setFrete(String(cotacaoExistente.frete));
+      setFornecedorId(cotacaoExistente.fornecedorId);
+      const cadastro = fornecedoresStore.obter(cotacaoExistente.fornecedorId);
+      if (cadastro) setFornecedorDados(cadastro);
+      return;
+    }
+    if (!orcamento) return; // ainda carregando
     jaSincronizou.current = true;
-    if (!cotacaoExistente && itens.length === 0 && orcamento && orcamento.itensRequisicao.length > 0) {
+    if (itens.length === 0 && orcamento.itensRequisicao.length > 0) {
       setItens(orcamento.itensRequisicao.map((item) => ({ id: novoId(), descricao: item.descricao, quantidade: '', precoUnitario: '' })));
     }
-  }, [orcamento, cotacaoExistente, cotacaoId, itens.length]);
+  }, [orcamento, cotacaoExistente, cotacaoId, itens.length, fornecedores]);
 
   const total = itens.reduce((soma, item) => soma + paraNumero(item.quantidade) * paraNumero(item.precoUnitario), 0) + paraNumero(frete);
 
@@ -100,22 +114,7 @@ export function ImportarCotacaoPage() {
       if (leitura.itens.length === 0) {
         setErroLeitura('A IA não encontrou itens nesse documento — confira o arquivo ou preencha manualmente.');
       } else {
-        const descricoesRequisicao = orcamento?.itensRequisicao.map((i) => i.descricao) ?? [];
-        setItens((atual) => {
-          const resultado = [...atual];
-          for (const lido of leitura.itens) {
-            const descricaoCasada = casarComItemRequisicao(lido.descricao, descricoesRequisicao);
-            const quantidade = String(lido.quantidade);
-            const precoUnitario = lido.precoUnitario.toFixed(2).replace('.', ',');
-            const indiceExistente = resultado.findIndex((item) => mesmoItem(item.descricao, descricaoCasada));
-            if (indiceExistente >= 0) {
-              resultado[indiceExistente] = { ...resultado[indiceExistente], descricao: descricaoCasada, quantidade, precoUnitario };
-            } else {
-              resultado.push({ id: novoId(), descricao: descricaoCasada, quantidade, precoUnitario });
-            }
-          }
-          return resultado;
-        });
+        setItens((atual) => mesclarLeitura(atual, leitura.itens, orcamento?.itensRequisicao ?? [], novoId));
       }
       if (leitura.frete !== undefined) setFrete(String(leitura.frete));
       if (leitura.fornecedor?.nome && fornecedorId === 'novo') {
@@ -148,7 +147,8 @@ export function ImportarCotacaoPage() {
     setItens((atual) => atual.map((item) => (item.id === id ? { ...item, [campo]: valor } : item)));
   }
 
-  function salvar() {
+  async function salvar() {
+    if (salvando) return;
     if (!fornecedorDados.nome.trim()) {
       setErro('Identifique o fornecedor — escolha um já cadastrado ou preencha o nome do novo.');
       return;
@@ -156,16 +156,36 @@ export function ImportarCotacaoPage() {
     // Só entram no comparativo itens com preço de verdade — uma linha-modelo da
     // requisição que ficou em branco (nunca cotada por este fornecedor) NÃO é
     // "fornecedor cotou R$ 0", é "este fornecedor não cotou este item".
-    const itensCotados = itens.filter((item) => item.descricao.trim().length > 0 && paraNumero(item.precoUnitario) > 0);
+    const { itens: itensCotados, erro: erroItens } = itensParaSalvar(itens);
+    if (erroItens) {
+      setErro(erroItens);
+      return;
+    }
     if (itensCotados.length === 0) {
       setErro('Anexe um documento ou preencha o preço de pelo menos um item.');
       return;
     }
 
-    const fornecedor =
-      fornecedorId && fornecedorId !== 'novo'
-        ? (fornecedoresStore.atualizar(fornecedorId, fornecedorDados), fornecedoresStore.obter(fornecedorId)!)
-        : fornecedoresStore.adicionar(fornecedorDados);
+    setSalvando(true);
+    setErro(null);
+    // Fornecedor novo PRECISA estar no banco antes da cotação (a cotação aponta
+    // pra ele): gravando os dois sem esperar, a cotação às vezes chegava antes,
+    // o banco recusava, e os preços desse fornecedor sumiam no próximo F5.
+    let fornecedor: Fornecedor;
+    if (fornecedorId && fornecedorId !== 'novo') {
+      fornecedoresStore.atualizar(fornecedorId, fornecedorDados);
+      fornecedor = fornecedoresStore.obter(fornecedorId)!;
+    } else {
+      const criado = await fornecedoresStore.adicionarConfirmado(fornecedorDados);
+      if ('erro' in criado) {
+        setErro(`Não foi possível cadastrar o fornecedor: ${criado.erro}`);
+        setSalvando(false);
+        return;
+      }
+      fornecedor = criado.item;
+      // Ao tentar de novo, não cria o mesmo fornecedor duas vezes.
+      setFornecedorId(fornecedor.id);
+    }
 
     const dadosCotacao = {
       orcamentoId: orcamentoId ?? '',
@@ -173,18 +193,16 @@ export function ImportarCotacaoPage() {
       fornecedorNome: fornecedor.nome,
       arquivo: arquivo ?? 'preenchido manualmente',
       frete: paraNumero(frete),
-      itens: itensCotados.map((item) => ({
-        item: item.descricao,
-        quantidade: paraNumero(item.quantidade),
-        precoUnitario: paraNumero(item.precoUnitario),
-        subtotal: paraNumero(item.quantidade) * paraNumero(item.precoUnitario),
-      })),
+      itens: itensCotados,
     };
 
-    if (cotacaoExistente) {
-      cotacoesImportadasStore.atualizar(cotacaoExistente.id, dadosCotacao);
-    } else {
-      cotacoesImportadasStore.adicionar(dadosCotacao);
+    const erroGravacao = cotacaoExistente
+      ? await cotacoesImportadasStore.atualizarConfirmado(cotacaoExistente.id, dadosCotacao)
+      : await cotacoesImportadasStore.adicionarConfirmado(dadosCotacao).then((r) => ('erro' in r ? r.erro : null));
+    setSalvando(false);
+    if (erroGravacao) {
+      setErro(`A cotação não foi gravada: ${erroGravacao}`);
+      return;
     }
     voltarParaMapa();
   }
@@ -317,7 +335,7 @@ export function ImportarCotacaoPage() {
 
           <div className="flex gap-2">
             <button className={btnSecondary} onClick={voltarParaMapa}>Cancelar</button>
-            <button className={btnPrimary} onClick={salvar}>Salvar importação</button>
+            <button className={btnPrimary} onClick={() => void salvar()} disabled={salvando}>{salvando ? 'Salvando...' : 'Salvar importação'}</button>
           </div>
         </div>
       </div>

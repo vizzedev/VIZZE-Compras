@@ -33,7 +33,7 @@ import {
 } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
 import { podeVerEtapa, useSessao } from '@/lib/auth';
-import { itensDaVersao, montarComparativo, totalComEscolhas, totalPorFornecedor } from '../logic';
+import { itensDaVersao, montarComparativo, rotulosFornecedores, totalComEscolhas, totalPorFornecedor } from '../logic';
 
 export function ComparativoPage() {
   const { orcamentoId } = useParams();
@@ -46,7 +46,9 @@ export function ComparativoPage() {
   const cotacoes = todasCotacoes.filter((c) => c.orcamentoId === orcamentoId);
   const linhas = montarComparativo(cotacoes, orcamento?.itensRequisicao.map((i) => i.descricao) ?? []);
   const totais = totalPorFornecedor(cotacoes);
-  const fornecedores = cotacoes.map((c) => c.fornecedorNome);
+  const rotulos = rotulosFornecedores(cotacoes);
+  const rotuloDe = (cotacao: CotacaoImportada) => rotulos.get(cotacao.id) ?? cotacao.fornecedorNome;
+  const fornecedores = cotacoes.map(rotuloDe);
   const [escolhas, setEscolhas] = useState<ReadonlyMap<string, string>>(new Map());
 
   if (!orcamento && orcamentosStore.carregando()) return <CarregandoPagina />;
@@ -71,7 +73,7 @@ export function ComparativoPage() {
       const atual = versaoAtual(orcamento!);
       const novasVersoes = orcamento!.versoes.map((v, i) =>
         i === orcamento!.versoes.length - 1
-          ? { ...v, formasPagamento: { ...(atual.formasPagamento ?? {}), [cotacao.fornecedorNome]: valor } }
+          ? { ...v, formasPagamento: { ...(atual.formasPagamento ?? {}), [rotuloDe(cotacao)]: valor } }
           : v,
       );
       orcamentosStore.atualizar(orcamento!.id, { versoes: novasVersoes });
@@ -93,7 +95,7 @@ export function ComparativoPage() {
     const formasPagamento: Record<string, FormaPagamento> = {};
     for (const cotacao of cotacoes) {
       const forma = formaPagamentoDe(cotacao);
-      if (forma) formasPagamento[cotacao.fornecedorNome] = forma;
+      if (forma) formasPagamento[rotuloDe(cotacao)] = forma;
     }
     orcamentosStore.atualizar(orcamento!.id, {
       mapaMontadoEm: agora(),
@@ -124,7 +126,7 @@ export function ComparativoPage() {
     const formasPagamento: Record<string, FormaPagamento> = { ...(atual.formasPagamento ?? {}) };
     for (const cotacao of cotacoes) {
       const forma = formaPagamentoDe(cotacao);
-      if (forma && !formasPagamento[cotacao.fornecedorNome]) formasPagamento[cotacao.fornecedorNome] = forma;
+      if (forma && !formasPagamento[rotuloDe(cotacao)]) formasPagamento[rotuloDe(cotacao)] = forma;
     }
     const novasVersoes = orcamento!.versoes.map((v, i) =>
       i === orcamento!.versoes.length - 1
@@ -211,7 +213,7 @@ export function ComparativoPage() {
             <div className="flex flex-col gap-3">
               {cotacoes.map((cotacao) => (
                 <div key={cotacao.id} className="flex flex-wrap items-center gap-3 border-b border-borda pb-3 last:border-0 last:pb-0">
-                  <div className="w-40 flex-none text-sm font-bold text-texto">{cotacao.fornecedorNome}</div>
+                  <div className="w-40 flex-none text-sm font-bold text-texto">{rotuloDe(cotacao)}</div>
                   <div className="min-w-[280px] flex-1">
                     {formasEditaveis ? (
                       <CampoFormaPagamento
@@ -221,7 +223,7 @@ export function ComparativoPage() {
                       />
                     ) : (
                       <span className="text-sm text-texto-suave">
-                        {descreverFormaPagamento(versaoAtual(orcamento).formasPagamento?.[cotacao.fornecedorNome]) ?? 'não informada'}
+                        {descreverFormaPagamento(versaoAtual(orcamento).formasPagamento?.[rotuloDe(cotacao)]) ?? 'não informada'}
                       </span>
                     )}
                   </div>

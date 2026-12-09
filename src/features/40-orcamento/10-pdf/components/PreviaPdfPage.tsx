@@ -36,7 +36,13 @@ export function PreviaPdfPage() {
   }
 
   const atual = versaoAtual(orcamento);
-  const fornecedores = Object.keys(atual.totaisPorFornecedor);
+  // Todo fornecedor que cotou algum item vira coluna — não só os que têm
+  // total salvo na versão (em versões antigas os dois podiam divergir, e a
+  // coluna de quem não estava nos totais sumia do PDF).
+  const fornecedores = Array.from(new Set([
+    ...Object.keys(atual.totaisPorFornecedor),
+    ...atual.itens.flatMap((item) => Object.keys(item.porFornecedor)),
+  ]));
   const subtotal = atual.itens.reduce((soma, item) => soma + (item.porFornecedor[item.fornecedorEscolhido] ?? 0), 0);
   const total = subtotal + atual.frete;
   const fornecedoresEscolhidos = Array.from(new Set(atual.itens.map((item) => item.fornecedorEscolhido)));

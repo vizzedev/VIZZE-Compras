@@ -44,6 +44,29 @@ async function persistir(metodo: 'POST' | 'PATCH' | 'DELETE', url: string, corpo
   }
 }
 
+/** Grava e espera a resposta. Devolve `null` se deu certo, ou a mensagem de erro para mostrar na tela. */
+async function gravarConfirmado(metodo: 'POST' | 'PATCH', url: string, corpo: unknown): Promise<string | null> {
+  try {
+    const resposta = await fetch(url, {
+      method: metodo,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(corpo),
+      credentials: 'include',
+    });
+    if (resposta.status === 401) {
+      relatarSessaoInvalida();
+      return 'Sessão expirada — entre de novo.';
+    }
+    if (!resposta.ok) {
+      const json = (await resposta.json().catch(() => ({}))) as { erro?: string };
+      return json.erro ?? `O servidor não gravou (erro ${resposta.status}). Tente de novo.`;
+    }
+    return null;
+  } catch {
+    return 'Sem conexão com o servidor — tente de novo.';
+  }
+}
+
 function createStore<T extends { id: string }>(recurso: string) {
   let itens: readonly T[] = [];
   let carregado = false;
@@ -115,6 +138,28 @@ function createStore<T extends { id: string }>(recurso: string) {
         return 'Sem conexão com o servidor — tente de novo.';
       }
       itens = itens.filter((item) => item.id !== id);
+      emitir();
+      return null;
+    },
+    /**
+     * Inclusão que ESPERA o servidor gravar (ao contrário de `adicionar`).
+     * Usada quando perder a gravação perde dado que o usuário não vê sumir
+     * na hora — ex.: a cotação importada, que só desaparecia no próximo
+     * F5 se o servidor recusasse. Devolve o item, ou a mensagem de erro.
+     */
+    async adicionarConfirmado(item: Omit<T, 'id'>): Promise<{ item: T } | { erro: string }> {
+      const novo = { ...item, id: gerarId() } as T;
+      const erro = await gravarConfirmado('POST', `/api/${recurso}`, novo);
+      if (erro) return { erro };
+      itens = [...itens, novo];
+      emitir();
+      return { item: novo };
+    },
+    /** Mesma ideia de `adicionarConfirmado`, para alteração. Devolve `null` se deu certo, ou a mensagem de erro. */
+    async atualizarConfirmado(id: string, dados: Partial<Omit<T, 'id'>>): Promise<string | null> {
+      const erro = await gravarConfirmado('PATCH', `/api/${recurso}/${id}`, dados);
+      if (erro) return erro;
+      itens = itens.map((item) => (item.id === id ? { ...item, ...dados } : item));
       emitir();
       return null;
     },

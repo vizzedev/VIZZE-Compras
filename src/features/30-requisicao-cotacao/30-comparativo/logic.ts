@@ -27,6 +27,22 @@ export interface LinhaComparativo {
   readonly fornecedorSugerido: string;
 }
 
+/**
+ * Nome de cada cotação na tabela. Duas cotações do mesmo fornecedor (ex.:
+ * proposta revisada importada de novo) ganham "(2)", "(3)"... — antes
+ * usavam a mesma chave e a segunda apagava os preços da primeira.
+ */
+export function rotulosFornecedores(cotacoes: readonly CotacaoImportada[]): ReadonlyMap<string, string> {
+  const rotulos = new Map<string, string>();
+  const contagem = new Map<string, number>();
+  for (const cotacao of cotacoes) {
+    const n = (contagem.get(cotacao.fornecedorNome) ?? 0) + 1;
+    contagem.set(cotacao.fornecedorNome, n);
+    rotulos.set(cotacao.id, n === 1 ? cotacao.fornecedorNome : `${cotacao.fornecedorNome} (${n})`);
+  }
+  return rotulos;
+}
+
 interface LinhaEmMontagem {
   readonly item: string;
   quantidade: number;
@@ -38,6 +54,7 @@ export function montarComparativo(
   descricoesRequisicao: readonly string[] = [],
 ): readonly LinhaComparativo[] {
   const linhas: LinhaEmMontagem[] = [];
+  const rotulos = rotulosFornecedores(cotacoes);
 
   for (const cotacao of cotacoes) {
     // Uma linha que esta cotação já preencheu não recebe outro item dela —
@@ -52,7 +69,7 @@ export function montarComparativo(
         linha = { item: nome, quantidade: 0, porFornecedor: new Map() };
         linhas.push(linha);
       }
-      linha.porFornecedor.set(cotacao.fornecedorNome, item.subtotal);
+      linha.porFornecedor.set(rotulos.get(cotacao.id)!, item.subtotal);
       linha.quantidade = item.quantidade;
       preenchidasAqui.add(linha);
     }
@@ -106,10 +123,11 @@ export function itensDaVersao(
 
 export function totalPorFornecedor(cotacoes: readonly CotacaoImportada[]): ReadonlyMap<string, number> {
   const totais = new Map<string, number>();
+  const rotulos = rotulosFornecedores(cotacoes);
   for (const cotacao of cotacoes) {
     const subtotalItens = cotacao.itens.reduce((soma, item) => soma + item.subtotal, 0);
     // `Number()`: frete vinha como texto do banco (coluna numeric) e era concatenado em vez de somado.
-    totais.set(cotacao.fornecedorNome, subtotalItens + (Number(cotacao.frete) || 0));
+    totais.set(rotulos.get(cotacao.id)!, subtotalItens + (Number(cotacao.frete) || 0));
   }
   return totais;
 }
