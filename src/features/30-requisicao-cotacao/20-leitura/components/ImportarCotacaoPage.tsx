@@ -24,7 +24,7 @@ import { EtapaObraSelo } from '@/components/ui/EtapaObraSelo';
 import { card, input, label, btnPrimary, btnSecondary, pill, formatMoeda } from '@/components/ui/styles';
 import { cotacoesImportadasStore, fornecedoresStore, orcamentosStore, type Fornecedor } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
-import { lerCotacao } from '@/lib/leituraDocumento';
+import { lerCotacao, paraNumeroSeguro } from '@/lib/leituraDocumento';
 import { gerarId } from '@/lib/id';
 import { casarComItemRequisicao, mesmoItem } from '../casarItemRequisicao';
 
@@ -41,10 +41,9 @@ function novoId() {
   return gerarId();
 }
 
+/** Mesma conversão da leitura por IA — aceita "1.250,00" digitado à mão. */
 function paraNumero(valor: string): number {
-  const limpo = valor.replace(/[^\d,.-]/g, '').replace(',', '.');
-  const numero = Number.parseFloat(limpo);
-  return Number.isFinite(numero) ? numero : 0;
+  return paraNumeroSeguro(valor);
 }
 
 export function ImportarCotacaoPage() {

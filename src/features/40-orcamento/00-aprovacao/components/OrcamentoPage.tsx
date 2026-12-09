@@ -258,6 +258,7 @@ export function OrcamentoPage() {
                   <th className="pb-2 text-left font-normal">Item</th>
                   <th className="pb-2 text-left font-normal">Fornecedor</th>
                   <th className="pb-2 text-left font-normal">Valor</th>
+                  <th className="pb-2 text-left font-normal">Outros fornecedores</th>
                   {atual.status === 'em_aprovacao' && <th className="pb-2 text-left font-normal">Ponto de atenção</th>}
                 </tr>
               </thead>
@@ -281,6 +282,7 @@ export function OrcamentoPage() {
                       )}
                     </td>
                     <td className="py-1.5 pr-2 text-texto">{formatMoeda(item.porFornecedor[item.fornecedorEscolhido] ?? 0)}</td>
+                    <td className="py-1.5 pr-2 text-xs text-texto-suave"><OutrosFornecedores item={item} /></td>
                     {atual.status === 'em_aprovacao' ? (
                       <td className="py-1.5">
                         <label className="flex items-center gap-1.5 text-xs text-texto-suave">
@@ -452,5 +454,18 @@ export function OrcamentoPage() {
         </div>
       </div>
     </AppShell>
+  );
+}
+
+/** Preço que cada um dos outros fornecedores cotou no item — o comprador e o engenheiro veem o que ficou de fora. */
+function OutrosFornecedores({ item }: { item: ItemOrcamento }) {
+  const outros = Object.entries(item.porFornecedor).filter(([nome]) => nome !== item.fornecedorEscolhido);
+  if (outros.length === 0) return <>—</>;
+  return (
+    <>
+      {outros.map(([nome, valor]) => (
+        <div key={nome}>{nome}: {formatMoeda(valor)}</div>
+      ))}
+    </>
   );
 }

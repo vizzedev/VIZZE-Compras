@@ -36,11 +36,33 @@ export interface LeituraCotacao {
   readonly itens: readonly ItemLidoCotacao[];
 }
 
-/** Converte number | string | undefined em número, aceitando "28,50", "R$ 28,50" etc. */
+/**
+ * Converte number | string | undefined em número, aceitando "28,50",
+ * "R$ 28,50", "1.250,00", "1,250.00" e "1.250". Antes só trocava a
+ * primeira vírgula por ponto: "1.250,00" virava 1,25 — o preço caro de
+ * um fornecedor passava por o mais barato do comparativo.
+ */
 export function paraNumeroSeguro(valor: unknown): number {
   if (typeof valor === 'number' && Number.isFinite(valor)) return valor;
   if (typeof valor !== 'string') return 0;
-  const limpo = valor.replace(/[^\d,.-]/g, '').replace(',', '.');
+  let limpo = valor.replace(/[^\d,.-]/g, '');
+  const virgula = limpo.lastIndexOf(',');
+  const ponto = limpo.lastIndexOf('.');
+  if (virgula >= 0 && ponto >= 0) {
+    // O separador que vem por último é o decimal; o outro é de milhar.
+    const [milhar, decimal] = virgula > ponto ? [/\./g, ','] : [/,/g, '.'];
+    limpo = limpo.replace(milhar, '');
+    const i = limpo.lastIndexOf(decimal);
+    limpo = `${limpo.slice(0, i).replace(/[,.]/g, '')}.${limpo.slice(i + 1)}`;
+  } else if (virgula >= 0) {
+    const partes = limpo.split(',');
+    limpo = partes.length > 2 ? partes.join('') : partes.join('.');
+  } else if (ponto >= 0) {
+    const partes = limpo.split('.');
+    // "1.250.000" ou "1.250" (3 dígitos depois de um inteiro ≠ 0) = milhar.
+    const milhar = partes.length > 2 || (partes[1].length === 3 && /[1-9]/.test(partes[0]));
+    limpo = milhar ? partes.join('') : limpo;
+  }
   const numero = Number.parseFloat(limpo);
   return Number.isFinite(numero) ? numero : 0;
 }
