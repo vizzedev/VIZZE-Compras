@@ -8,7 +8,10 @@
  * — pedido do usuário. Lê a obra direto do orçamento (`:orcamentoId`),
  * já preenchida desde a requisição. "Montar orçamento" só roda uma
  * vez — depois disso, os ajustes finais (fornecedor, frete) são feitos
- * na própria tela do orçamento, que já tem esse editor.
+ * na própria tela do orçamento, que já tem esse editor. Exceção: com a
+ * versão ainda em rascunho, "Atualizar orçamento com estas cotações"
+ * regrava na versão os preços de todos os fornecedores (para cotações
+ * importadas depois de montar chegarem ao orçamento e ao PDF).
  *
  * Forma de pagamento por fornecedor (pedido do usuário): opção fixa +
  * texto livre (`CampoFormaPagamento`), gravada na própria cotação ao
@@ -30,7 +33,7 @@ import {
 } from '@/lib/mockData';
 import { useLista } from '@/lib/store';
 import { podeVerEtapa, useSessao } from '@/lib/auth';
-import { montarComparativo, totalComEscolhas, totalPorFornecedor } from '../logic';
+import { freteDosEscolhidos, itensDaVersao, montarComparativo, rotulosFornecedores, totalComEscolhas, totalPorFornecedor } from '../logic';
 
 export function ComparativoPage() {
   const { orcamentoId } = useParams();
@@ -41,9 +44,11 @@ export function ComparativoPage() {
   const orcamento = orcamentoId ? orcamentosStore.obter(orcamentoId) : undefined;
   const todasCotacoes = useLista(cotacoesImportadasStore);
   const cotacoes = todasCotacoes.filter((c) => c.orcamentoId === orcamentoId);
-  const linhas = montarComparativo(cotacoes);
+  const linhas = montarComparativo(cotacoes, orcamento?.itensRequisicao.map((i) => i.descricao) ?? []);
   const totais = totalPorFornecedor(cotacoes);
-  const fornecedores = cotacoes.map((c) => c.fornecedorNome);
+  const rotulos = rotulosFornecedores(cotacoes);
+  const rotuloDe = (cotacao: CotacaoImportada) => rotulos.get(cotacao.id) ?? cotacao.fornecedorNome;
+  const fornecedores = cotacoes.map(rotuloDe);
   const [escolhas, setEscolhas] = useState<ReadonlyMap<string, string>>(new Map());
 
   if (!orcamento && orcamentosStore.carregando()) return <CarregandoPagina />;
@@ -68,7 +73,7 @@ export function ComparativoPage() {
       const atual = versaoAtual(orcamento!);
       const novasVersoes = orcamento!.versoes.map((v, i) =>
         i === orcamento!.versoes.length - 1
-          ? { ...v, formasPagamento: { ...(atual.formasPagamento ?? {}), [cotacao.fornecedorNome]: valor } }
+          ? { ...v, formasPagamento: { ...(atual.formasPagamento ?? {}), [rotuloDe(cotacao)]: valor } }
           : v,
       );
       orcamentosStore.atualizar(orcamento!.id, { versoes: novasVersoes });
@@ -84,13 +89,13 @@ export function ComparativoPage() {
   }
 
   function montarOrcamento() {
-    // `Number()`: com frete em texto, 2+ cotações viravam "0150.000.00" — valor inválido
-    // que o banco recusava DEPOIS de apagar as versões (o orçamento ficava sem versão).
-    const frete = cotacoes.reduce((soma, c) => soma + (Number(c.frete) || 0), 0);
+    // Só o frete de quem ficou com algum item (ver `freteDosEscolhidos`).
+    const itens = itensDaVersao(linhas, escolhas);
+    const frete = freteDosEscolhidos(cotacoes, itens);
     const formasPagamento: Record<string, FormaPagamento> = {};
     for (const cotacao of cotacoes) {
       const forma = formaPagamentoDe(cotacao);
-      if (forma) formasPagamento[cotacao.fornecedorNome] = forma;
+      if (forma) formasPagamento[rotuloDe(cotacao)] = forma;
     }
     orcamentosStore.atualizar(orcamento!.id, {
       mapaMontadoEm: agora(),
@@ -103,14 +108,38 @@ export function ComparativoPage() {
           frete,
           totaisPorFornecedor: Object.fromEntries(totais),
           formasPagamento,
-          itens: linhas.map((linha) => ({
-            item: linha.item,
-            porFornecedor: Object.fromEntries(linha.porFornecedor),
-            fornecedorEscolhido: escolhas.get(linha.item) ?? linha.fornecedorSugerido,
-          })),
+          itens,
         },
       ],
     });
+    navigate(`/orcamento/${orcamento!.id}`);
+  }
+
+  /**
+   * Rascunho já montado: regrava na versão atual os preços de TODOS os
+   * fornecedores (inclusive cotações importadas depois de montar), sem
+   * criar versão nova. Mantém as escolhas de fornecedor e a
+   * forma de pagamento já ajustados na tela do orçamento. Frete: se ainda
+   * é o calculado automaticamente (soma de todas as cotações, regra antiga),
+   * recalcula só com os fornecedores escolhidos; se foi digitado à mão, fica.
+   */
+  function atualizarRascunho() {
+    const atual = versaoAtual(orcamento!);
+    const itens = itensDaVersao(linhas, escolhas, atual.itens);
+    const freteRegraAntiga = cotacoes.reduce((soma, c) => soma + (Number(c.frete) || 0), 0);
+    const freteAutomatico = Math.abs(atual.frete - freteRegraAntiga) < 0.005 || Math.abs(atual.frete - freteDosEscolhidos(cotacoes, atual.itens)) < 0.005;
+    const frete = freteAutomatico ? freteDosEscolhidos(cotacoes, itens) : atual.frete;
+    const formasPagamento: Record<string, FormaPagamento> = { ...(atual.formasPagamento ?? {}) };
+    for (const cotacao of cotacoes) {
+      const forma = formaPagamentoDe(cotacao);
+      if (forma && !formasPagamento[rotuloDe(cotacao)]) formasPagamento[rotuloDe(cotacao)] = forma;
+    }
+    const novasVersoes = orcamento!.versoes.map((v, i) =>
+      i === orcamento!.versoes.length - 1
+        ? { ...v, totaisPorFornecedor: Object.fromEntries(totais), formasPagamento, itens, frete }
+        : v,
+    );
+    orcamentosStore.atualizar(orcamento!.id, { versoes: novasVersoes });
     navigate(`/orcamento/${orcamento!.id}`);
   }
 
@@ -190,7 +219,7 @@ export function ComparativoPage() {
             <div className="flex flex-col gap-3">
               {cotacoes.map((cotacao) => (
                 <div key={cotacao.id} className="flex flex-wrap items-center gap-3 border-b border-borda pb-3 last:border-0 last:pb-0">
-                  <div className="w-40 flex-none text-sm font-bold text-texto">{cotacao.fornecedorNome}</div>
+                  <div className="w-40 flex-none text-sm font-bold text-texto">{rotuloDe(cotacao)}</div>
                   <div className="min-w-[280px] flex-1">
                     {formasEditaveis ? (
                       <CampoFormaPagamento
@@ -200,7 +229,7 @@ export function ComparativoPage() {
                       />
                     ) : (
                       <span className="text-sm text-texto-suave">
-                        {descreverFormaPagamento(versaoAtual(orcamento).formasPagamento?.[cotacao.fornecedorNome]) ?? 'não informada'}
+                        {descreverFormaPagamento(versaoAtual(orcamento).formasPagamento?.[rotuloDe(cotacao)]) ?? 'não informada'}
                       </span>
                     )}
                   </div>
@@ -227,6 +256,16 @@ export function ComparativoPage() {
           {jaMontado ? (
             <div className={card}>
               <p className="m-0 mb-3 text-xs text-texto-suave">Orçamento já montado — ajuste fornecedor e frete na tela do orçamento.</p>
+              {versaoEmRascunho && (
+                <>
+                  <button className={`${btnSoft} mb-2 block w-full text-center`} onClick={atualizarRascunho}>
+                    Atualizar orçamento com estas cotações
+                  </button>
+                  <p className="m-0 mb-3 text-[11px] text-texto-suave">
+                    Leva para o orçamento (e o PDF) os preços de todos os fornecedores acima, inclusive cotações importadas depois de montar.
+                  </p>
+                </>
+              )}
               <Link to={`/orcamento/${orcamento.id}`} className={`${btnPrimary} block text-center`}>
                 Ir para o orçamento
               </Link>

@@ -30,11 +30,13 @@ const PROMPT_COTACAO =
   'Leia este documento (cotação de um fornecedor para uma obra de engenharia), palavra por palavra, ' +
   'número por número, com atenção — é para uma compra real, erro de leitura vira erro de preço. ' +
   'Extraia: dados de contato do fornecedor se aparecerem (nome, telefone, e-mail), o valor do frete se houver, ' +
-  'e TODOS os itens cotados com descrição, quantidade e preço unitário, exatamente como no documento, sem omitir nenhum. ' +
-  '"quantidade" e "precoUnitario" devem ser NÚMEROS JSON puros (ex.: 28.5), nunca texto, nunca com vírgula decimal, ' +
+  'e TODOS os itens cotados com descrição, quantidade, preço unitário e valor total da linha, exatamente como no documento, ' +
+  'sem omitir nenhum — inclusive itens repetidos, alternativas e marcas diferentes do mesmo material, cada um na sua linha. ' +
+  'Se o documento só trouxer o valor total da linha, preencha "precoTotal" e deixe "precoUnitario" como 0. ' +
+  '"quantidade", "precoUnitario" e "precoTotal" devem ser NÚMEROS JSON puros (ex.: 28.5), nunca texto, nunca com vírgula decimal, ' +
   'nunca com "R$" ou qualquer símbolo. ' +
   'Responda SOMENTE com um JSON válido, sem texto antes ou depois, sem markdown, no formato: ' +
-  '{"fornecedor":{"nome":"","telefone":"","email":""},"frete":0,"itens":[{"descricao":"","quantidade":0,"precoUnitario":0}]}. ' +
+  '{"fornecedor":{"nome":"","telefone":"","email":""},"frete":0,"itens":[{"descricao":"","quantidade":0,"precoUnitario":0,"precoTotal":0}]}. ' +
   'Se não conseguir ler algum campo, deixe como string vazia ou 0 (nunca invente um valor). ' +
   'Nunca invente itens que não estão no documento.';
 
