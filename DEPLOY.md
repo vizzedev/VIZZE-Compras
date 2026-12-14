@@ -10,7 +10,8 @@ Ver `VARIAVEIS-DE-AMBIENTE-VPS.md` para o que cada uma significa.
 
 - `DATABASE_URL` (connection string do Supabase, modo "Transaction pooler")
 - `SESSION_SECRET` (`openssl rand -hex 32`)
-- `GEMINI_API_KEY`
+- `ANTHROPIC_API_KEY`
+- `GEMINI_API_KEY` (só se for usar a requisição por áudio)
 - `MASTER_USUARIO` / `MASTER_SENHA` (login do primeiro acesso)
 
 ---
@@ -55,7 +56,8 @@ funciona** (cookie `secure`) nem a gravação de áudio na requisição.
    cat > .env <<'EOF'
    DATABASE_URL=postgresql://usuario:senha@host:6543/postgres
    SESSION_SECRET=cole-aqui-o-valor-do-openssl-rand
-   GEMINI_API_KEY=cole-aqui
+   ANTHROPIC_API_KEY=cole-aqui
+   GEMINI_API_KEY=cole-aqui-se-usar-audio
    MASTER_USUARIO=mastervizze
    MASTER_SENHA=escolha-uma-senha-forte
    EOF

@@ -45,7 +45,7 @@ Cada seta é um evento registrado: quem fez, quando, e — em reprovações e ex
 | Área | O que faz |
 |---|---|
 | **Requisição** | Encarregado monta a lista de itens da obra; rascunho persiste de verdade, nunca se perde |
-| **Leitura por IA** | Cotação de fornecedor em PDF/foto é lida automaticamente (Gemini) e casada com os itens da requisição por similaridade de texto, sem criar duplicata |
+| **Leitura por IA** | Cotação de fornecedor em PDF/foto é lida automaticamente (Claude) e casada com os itens da requisição por similaridade de texto, sem criar duplicata |
 | **Comparativo** | Lado a lado, por fornecedor e por item, pra decidir rápido |
 | **Aprovação** | Engenheiro aprova ou reprova com justificativa; reprovado volta com os itens marcados pra revisão |
 | **Recebimento** | Registro de nota fiscal por entrega, inclusive parcial |
@@ -67,7 +67,7 @@ Cada seta é um evento registrado: quem fez, quando, e — em reprovações e ex
 - **Back-end** — Node + Express, rodando com `tsx` (sem etapa de build do servidor)
 - **Banco** — Postgres (Supabase) via Drizzle ORM, migrações versionadas
 - **Autenticação** — bcrypt (hash de senha) + sessão em cookie `httpOnly` assinado (JWT) — nunca senha em texto puro, nunca sessão só no navegador
-- **IA** — Google Gemini, pra leitura de cotações enviadas como documento/foto
+- **IA** — Claude (API da Anthropic, SDK `@anthropic-ai/sdk`), pra leitura de requisições e cotações enviadas como documento/foto; o áudio gravado da requisição continua no Google Gemini, porque o Claude não recebe áudio
 - **Deploy** — Docker multi-stage, pronto para Coolify ou qualquer VPS com Docker Compose
 
 ## Rodando localmente
@@ -76,7 +76,7 @@ Pré-requisitos: Node 20+, um banco Postgres (Supabase ou local).
 
 ```bash
 npm install
-cp .env.example .env   # preencher DATABASE_URL, SESSION_SECRET, GEMINI_API_KEY
+cp .env.example .env   # preencher DATABASE_URL, SESSION_SECRET, ANTHROPIC_API_KEY
 npm run db:migrate
 npm run dev             # servidor em :3000, cliente em :5173 (proxy pro servidor)
 ```
@@ -89,7 +89,9 @@ No primeiro boot, se `MASTER_USUARIO`/`MASTER_SENHA` estiverem no `.env`, o usu�
 |---|---|---|
 | `DATABASE_URL` | sim | Conexão com o Postgres |
 | `SESSION_SECRET` | sim | Assina o cookie de sessão (JWT) |
-| `GEMINI_API_KEY` | sim | Leitura automática de cotações |
+| `ANTHROPIC_API_KEY` | sim | Leitura automática de requisições e cotações (documento/foto) |
+| `ANTHROPIC_MODEL` | não (padrão `claude-opus-5-5`) | Modelo do Claude usado na leitura |
+| `GEMINI_API_KEY` | só para áudio | Leitura da requisição gravada por áudio |
 | `MASTER_USUARIO` / `MASTER_SENHA` | só no primeiro boot | Cria o usuário Master inicial |
 | `PORT` | não (padrão 3000) | Porta do servidor |
 

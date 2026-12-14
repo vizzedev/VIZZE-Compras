@@ -11,7 +11,7 @@
  * sempre reabre a edição, mesmo depois de enviado aos fornecedores.
  * Quatro formas de montar, que podem se combinar: anexar um documento,
  * tirar uma foto da lista escrita à mão, gravar um áudio falando os
- * itens (a IA — Gemini, via src/lib/leituraDocumento.ts — lê ou
+ * itens (a IA — Claude, ou Gemini no áudio, via src/lib/leituraDocumento.ts — lê ou
  * transcreve, tanto faz), ou preencher manualmente. Gravação de áudio
  * depende de `navigator.mediaDevices` (precisa de HTTPS ou localhost
  * e permissão do navegador) — sem suporte, o botão mostra um aviso em
