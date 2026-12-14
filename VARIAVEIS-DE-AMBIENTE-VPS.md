@@ -20,7 +20,7 @@ empresa. Nenhum valor real deve aparecer aqui nem no `.env.example`.
 | Variável | O que é | Padrão se não definida |
 |---|---|---|
 | `PORT` | Porta que o servidor escuta dentro do container | `3000` |
-| `ANTHROPIC_MODEL` | Modelo do Claude usado na leitura (ex.: `claude-sonnet-5-5` para gastar menos) | `claude-opus-5-5` |
+| `ANTHROPIC_MODEL` | Modelo do Claude usado na leitura (ex.: `claude-sonnet-5-5` ou `claude-opus-5-5` se a leitura errar em documentos difíceis) | `claude-haiku-5-5` |
 | `GEMINI_API_KEY` | Chave do Gemini, usada só para ler a requisição gravada por áudio (o Claude não recebe áudio). Sem ela, o áudio mostra um erro e o resto funciona | — (pegar em https://aistudio.google.com/apikey) |
 
 ## Observações importantes

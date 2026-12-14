@@ -90,7 +90,7 @@ No primeiro boot, se `MASTER_USUARIO`/`MASTER_SENHA` estiverem no `.env`, o usu�
 | `DATABASE_URL` | sim | Conexão com o Postgres |
 | `SESSION_SECRET` | sim | Assina o cookie de sessão (JWT) |
 | `ANTHROPIC_API_KEY` | sim | Leitura automática de requisições e cotações (documento/foto) |
-| `ANTHROPIC_MODEL` | não (padrão `claude-opus-5-5`) | Modelo do Claude usado na leitura |
+| `ANTHROPIC_MODEL` | não (padrão `claude-haiku-5-5`) | Modelo do Claude usado na leitura |
 | `GEMINI_API_KEY` | só para áudio | Leitura da requisição gravada por áudio |
 | `MASTER_USUARIO` / `MASTER_SENHA` | só no primeiro boot | Cria o usuário Master inicial |
 | `PORT` | não (padrão 3000) | Porta do servidor |

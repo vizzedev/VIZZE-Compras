@@ -20,8 +20,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { exigirSessao } from '../auth';
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-/** Modelo da leitura. Troque por variável de ambiente sem mexer no código (ex.: claude-sonnet-5-5). */
-const MODELO_CLAUDE = process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
+/** Modelo da leitura. Troque por variável de ambiente sem mexer no código (ex.: claude-sonnet-5-5 ou claude-opus-5-5 para documentos difíceis). */
+const MODELO_CLAUDE = process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5';
 
 // Lê ANTHROPIC_API_KEY do ambiente. O SDK já repete sozinho erros 429/5xx.
 const claude = process.env.ANTHROPIC_API_KEY ? new Anthropic({ maxRetries: 3 }) : null;
@@ -145,7 +145,8 @@ async function lerComClaude(mimeType: string, dataBase64: string, tipo: 'requisi
       model: MODELO_CLAUDE,
       max_tokens: 32000,
       betas: ['server-side-fallback-2026-07-01'],
-      // Se o modelo recusar por política (falso positivo), o servidor tenta o modelo reserva padrão.
+      // Se o modelo recusar por política (falso positivo), o servidor tenta o modelo reserva padrão
+      // (nos modelos sem reserva, como o Haiku, a chamada segue só no modelo pedido).
       fallbacks: 'default',
       output_config: {
         effort: 'medium',
