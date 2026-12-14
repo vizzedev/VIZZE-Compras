@@ -4,11 +4,11 @@
  * BREX:   VIZ-00-00-00-022A
  *
  * Chama o endpoint `/api/ler-documento` (ver server/routes/leituraIA.ts),
- * que esconde a chave do Gemini. Pré-condição: `arquivo` tem conteúdo
+ * que esconde a chave da IA (Claude). Pré-condição: `arquivo` tem conteúdo
  * (nunca chamar com um File vazio). Lança erro — quem chama decide
  * como mostrar na tela.
  *
- * O Gemini às vezes devolve número como texto (ex.: "28,50" em vez de
+ * A IA às vezes devolve número como texto (ex.: "28,50" em vez de
  * 28.5), mesmo pedindo número no prompt — `normalizarX` blinda isso:
  * nunca confia no tipo que veio, sempre converte explicitamente antes
  * de devolver pra tela. Sem essa blindagem, um `.toFixed()` num texto
@@ -126,7 +126,37 @@ function paraBase64(arquivo: File): Promise<string> {
   });
 }
 
-async function chamarLeitura(arquivo: File, tipo: 'requisicao' | 'cotacao'): Promise<unknown> {
+const TIPOS_IMAGEM_ACEITOS = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+/** A API do Claude recusa imagem acima de 5 MB; foto de celular passa disso com frequência. */
+const LIMITE_IMAGEM_BYTES = 3.5 * 1024 * 1024;
+const LADO_MAXIMO_PX = 2400;
+
+/**
+ * Foto grande (ou em formato que a IA não aceita, como HEIC) é reduzida
+ * e convertida em JPEG no próprio navegador antes de enviar. Se o
+ * navegador não conseguir abrir a imagem, manda o arquivo original.
+ */
+async function prepararArquivo(arquivo: File): Promise<File> {
+  if (!arquivo.type.startsWith('image/')) return arquivo;
+  if (TIPOS_IMAGEM_ACEITOS.includes(arquivo.type) && arquivo.size <= LIMITE_IMAGEM_BYTES) return arquivo;
+  try {
+    const bitmap = await createImageBitmap(arquivo);
+    const escala = Math.min(1, LADO_MAXIMO_PX / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * escala);
+    canvas.height = Math.round(bitmap.height * escala);
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+    if (!blob) return arquivo;
+    return new File([blob], arquivo.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch {
+    return arquivo;
+  }
+}
+
+async function chamarLeitura(arquivoOriginal: File, tipo: 'requisicao' | 'cotacao'): Promise<unknown> {
+  const arquivo = await prepararArquivo(arquivoOriginal);
   const dataBase64 = await paraBase64(arquivo);
   const resposta = await fetch('/api/ler-documento', {
     method: 'POST',

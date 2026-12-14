@@ -19,11 +19,11 @@ Construída a partir do protótipo aprovado (E3). Todos os módulos abaixo come�
 | VIZ-20-20-00-400A | Tela: Fornecedores (lista e cadastro) | `.../20-fornecedores/components/FornecedoresPage.tsx` | VIZ-20-20-00-600A | não-verificado |
 | VIZ-20-20-10-400A | Tela: Editar fornecedor (contato e forma de pagamento) | `.../20-fornecedores/components/EditarFornecedorPage.tsx` | VIZ-20-20-00-600A | não-verificado |
 | VIZ-30-00-00-600A | Migração: requisições e itens | `supabase/migrations/..._requisicoes.sql` | VIZ-20-00-00-600A | não-verificado |
-| VIZ-30-00-00-400A | Tela: Nova requisição — escolha de obra, anexo com leitura por IA (Gemini) ou preenchimento manual, validar itens | `.../30-requisicao-cotacao/00-requisicao/components/RequisicaoPage.tsx` | VIZ-30-00-00-600A, VIZ-20-00-00-600A, VIZ-80-00-00-500B | verificacao-1 |
+| VIZ-30-00-00-400A | Tela: Nova requisição — escolha de obra, anexo com leitura por IA (Claude; áudio no Gemini) ou preenchimento manual, validar itens | `.../30-requisicao-cotacao/00-requisicao/components/RequisicaoPage.tsx` | VIZ-30-00-00-600A, VIZ-20-00-00-600A, VIZ-80-00-00-500B | verificacao-1 |
 | VIZ-30-00-10-400A | Tela: PDF da requisição para fornecedores (impressão do navegador) | `.../00-requisicao/components/RequisicaoPdfPage.tsx` | VIZ-30-00-00-400A | verificacao-1 |
 | VIZ-30-10-00-600A | Migração: mapas de cotação e cotações de fornecedor | `supabase/migrations/..._cotacoes.sql` | VIZ-30-00-00-600A, VIZ-20-20-00-600A | não-verificado |
 | VIZ-30-10-00-400A | Tela: Mapa de cotação | `.../10-mapa-cotacao/components/MapaCotacaoPage.tsx` | VIZ-30-10-00-600A | não-verificado |
-| VIZ-80-00-00-500A | Integração: leitura de documentos por IA (Gemini, servidor local do Vite) | `vite.leitura-ia.ts` | — | verificacao-1 |
+| VIZ-80-00-00-500A | Integração: leitura de documentos por IA (Claude; áudio no Gemini) | `server/routes/leituraIA.ts` | — | verificacao-1 |
 | VIZ-80-00-00-500B | Cliente da leitura de documentos | `src/lib/leituraDocumento.ts` | VIZ-80-00-00-500A | verificacao-1 |
 | VIZ-30-20-00-400A | Tela: Importar cotação (leitura + identificar fornecedor) | `.../20-leitura/components/ImportarCotacaoPage.tsx` | VIZ-80-00-00-500B, VIZ-30-10-00-600A | verificacao-1 |
 | VIZ-30-30-00-200A | Lógica: cálculo do comparativo e sugestão automática | `.../30-comparativo/logic.ts` | VIZ-30-10-00-600A | não-verificado |
